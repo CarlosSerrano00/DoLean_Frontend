@@ -1,21 +1,22 @@
 import { useState } from "react";
 import { ArrowRight, Eye, EyeOff, Lock, Mail, Sparkles } from "lucide-react";
-import { NavLink, useNavigate } from "react-router-dom";
+import { NavLink, useLocation, useNavigate } from "react-router-dom";
 import { useSession } from "../../../entities/user";
 import { AuthLayout } from "../../../widgets/auth-layout";
-import { createDemoSession, validateLoginCredentials } from "../../../features/authentication";
+import { authenticateUser, validateLoginCredentials } from "../../../features/authentication";
 import { Spinner } from "../../../shared/ui";
 
 export function LoginPage() {
-  const { setUser } = useSession();
+  const { setSession, setSessionNotice } = useSession();
   const navigate = useNavigate();
-  const [email, setEmail] = useState("demo@dolean.app");
-  const [password, setPassword] = useState("demo1234");
+  const location = useLocation();
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
-  function submit(event) {
+  async function submit(event) {
     event.preventDefault();
     if (loading) return;
     const validationError = validateLoginCredentials(email, password);
@@ -25,11 +26,17 @@ export function LoginPage() {
     }
 
     setError("");
+    setSessionNotice("");
     setLoading(true);
-    window.setTimeout(() => {
-      setUser(createDemoSession(email));
-      navigate("/app");
-    }, 520);
+    try {
+      const session = await authenticateUser({ email, password });
+      setSession(session);
+      navigate(location.state?.from?.pathname || "/app", { replace: true });
+    } catch (requestError) {
+      setError(requestError.message || "No fue posible iniciar sesión. Inténtalo nuevamente.");
+    } finally {
+      setLoading(false);
+    }
   }
 
   return (
@@ -82,18 +89,17 @@ export function LoginPage() {
         </label>
 
         <div className="form-meta">
-          <span className="secure-note">Sesión local de demostración</span>
+          <span className="secure-note">Autenticación segura con el backend</span>
           <button
             type="button"
             className="text-button"
-            onClick={() =>
-              setError("La recuperación de contraseña se habilitará cuando exista el servicio de autenticación.")
-            }
+            onClick={() => setError("La recuperación de contraseña se habilitará en una siguiente etapa.")}
           >
             ¿Olvidaste tu contraseña?
           </button>
         </div>
 
+        {location.state?.message && <div className="settings-note" role="status">{location.state.message}</div>}
         {error && <div className="form-error" role="alert">{error}</div>}
 
         <button className="btn btn-primary btn-wide auth-submit" type="submit" disabled={loading}>
@@ -107,7 +113,7 @@ export function LoginPage() {
 
       <div className="demo-hint">
         <Sparkles size={14} />
-        <span>Acceso demo: <strong className="mono">demo@dolean.app</strong> / <strong className="mono">demo1234</strong></span>
+        <span>Ingresa con la cuenta registrada en DoLean.</span>
       </div>
     </AuthLayout>
   );

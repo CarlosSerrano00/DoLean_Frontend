@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useSession } from "../../../entities/user";
+import { closeAuthenticatedSession } from "../../../features/authentication";
 import { Brand, Modal, StatusPill } from "../../../shared/ui";
 
 export const navItems = [
@@ -24,7 +25,7 @@ export const navItems = [
 ];
 
 export function AppShell() {
-  const { user, setUser } = useSession();
+  const { user, session, clearSession, setSessionNotice } = useSession();
   const navigate = useNavigate();
   const location = useLocation();
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
@@ -87,9 +88,18 @@ export function AppShell() {
         ? "Configuración"
         : "Inicio";
 
-  function logout() {
-    setUser(null);
-    navigate("/login");
+  async function logout() {
+    let message = "";
+    try {
+      await closeAuthenticatedSession(session.refreshToken);
+    } catch (error) {
+      console.error("El backend no pudo confirmar el cierre de sesión.", error);
+      message = "Se cerró la sesión en este navegador, pero el backend no confirmó la revocación.";
+    } finally {
+      clearSession();
+      setSessionNotice("");
+      navigate("/login", { replace: true, state: message ? { message } : null });
+    }
   }
 
   function submitSearch(event) {
@@ -162,7 +172,7 @@ export function AppShell() {
             </div>
             {popover === "user" && !sidebarCollapsed && (
               <div className="popover user-menu">
-                <div className="popover-heading">Sesión local</div>
+                <div className="popover-heading">Cuenta autenticada</div>
                 <button onClick={() => navigate("/app/settings")}>
                   <Settings size={15} /> Mi perfil
                 </button>
@@ -240,7 +250,7 @@ export function AppShell() {
                   <div className="popover-separator" />
                   <div className="notification-status">
                     <StatusPill status="Prototipo" />
-                    <span className="mono">Sesión local</span>
+                    <span className="mono">Backend</span>
                   </div>
                 </div>
               )}

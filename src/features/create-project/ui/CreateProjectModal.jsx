@@ -12,14 +12,26 @@ import { Modal, Spinner } from "../../../shared/ui";
 import { AUDIO_ACCEPT } from "../../../shared/lib/audio/audioFiles";
 import { audioLibrary } from "../../../shared/lib/audio/audioLibrary";
 import { formatFileSize, formatTime } from "../../../shared/lib/format";
-import { createLocalProject } from "../model/createLocalProject";
-import { useAudioImport } from "../../import-audio";
+import { uploadProjectAudio, useAudioImport } from "../../import-audio";
 import { useAudioRecorder } from "../../record-audio";
+import { projectRepository } from "../../../entities/project";
+import { useSession } from "../../../entities/user";
 
-export function CreateProjectModal({ onClose, onCreated, initialIntent = "create" }) {
+export function CreateProjectModal({
+  onClose,
+  onCreated,
+  onProjectCreated,
+  initialIntent = "create"
+}) {
+  const { session } = useSession();
   const [name, setName] = useState("");
   const [mode, setMode] = useState(initialIntent === "record" ? "record" : "import");
   const [dragging, setDragging] = useState(false);
+  const [createdProject, setCreatedProject] = useState(null);
+  const [creating, setCreating] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState(0);
+  const [submitError, setSubmitError] = useState("");
   const audio = useAudioImport();
   const recorder = useAudioRecorder();
   const recordedFileRef = useRef(null);
@@ -43,7 +55,7 @@ export function CreateProjectModal({ onClose, onCreated, initialIntent = "create
 
   function handleFile(file) {
     if (!file) return;
-    recorder.reset();
+    recorder.cancel();
     setMode("import");
     audio.importFile(file);
   }
@@ -58,38 +70,82 @@ export function CreateProjectModal({ onClose, onCreated, initialIntent = "create
     audio.clearAsset();
     recordedFileRef.current = null;
     setMode("record");
+    recorder.cancel();
     recorder.start();
   }
 
   function clearAudio() {
     audio.clearAsset();
-    recorder.reset();
+    recorder.cancel();
     recordedFileRef.current = null;
   }
 
-  function submit(event) {
+  async function submit(event) {
     event.preventDefault();
-    if (audio.status === "loading") return;
+    if (
+      creating ||
+      uploading ||
+      audio.status === "loading" ||
+      (mode === "import" && audio.status === "error")
+    ) return;
 
-    const project = createLocalProject({ name, file: audio.asset?.file });
-    const enrichedProject = audio.asset
-      ? {
-          ...project,
-          files: 1,
-          source: audio.asset.name,
-          duration: formatTime(Math.min(audio.asset.duration, 20))
-        }
-      : project;
+    setSubmitError("");
+    let project = createdProject;
+    if (!project) {
+      setCreating(true);
+      try {
+        const projectName = (
+          name.trim() ||
+          audio.asset?.name.replace(/\.[^/.]+$/, "") ||
+          "Proyecto sin título"
+        ).slice(0, 160);
+        project = await projectRepository.create(session.accessToken, {
+          name: projectName
+        });
+        setCreatedProject(project);
+        onProjectCreated?.(project);
+      } catch (error) {
+        setSubmitError(error.message || "No fue posible crear el proyecto.");
+        setCreating(false);
+        return;
+      }
+      setCreating(false);
+    }
 
     if (audio.asset) {
-      audioLibrary.register(enrichedProject.id, audio.asset);
+      setUploading(true);
+      setUploadProgress(0);
+      try {
+        const uploadedAudio = await uploadProjectAudio(
+          project.id,
+          audio.asset.file,
+          session.accessToken,
+          setUploadProgress
+        );
+        audioLibrary.register(project.id, { ...audio.asset, remoteId: uploadedAudio.id });
+      } catch (error) {
+        setSubmitError(`El proyecto se creó, pero no se pudo cargar el audio: ${error.message}`);
+        setUploading(false);
+        return;
+      }
+      setUploading(false);
       committedRef.current = true;
     }
 
-    onCreated(enrichedProject, audio.asset);
+    onCreated(
+      audio.asset
+        ? {
+            ...project,
+            files: 1,
+            source: audio.asset.name,
+            duration: formatTime(audio.asset.duration)
+          }
+        : project,
+      audio.asset
+    );
   }
 
-  const error = audio.error || recorder.error;
+  const error = audio.error || recorder.error || submitError;
 
   return (
     <Modal
@@ -151,7 +207,10 @@ export function CreateProjectModal({ onClose, onCreated, initialIntent = "create
               accept={AUDIO_ACCEPT}
               className="sr-only"
               aria-label="Seleccionar archivo de audio para el proyecto"
-              onChange={(event) => handleFile(event.target.files?.[0])}
+              onChange={(event) => {
+                handleFile(event.target.files?.[0]);
+                event.target.value = "";
+              }}
             />
             {audio.status === "loading" && (
               <div className="dropzone-state">
@@ -187,7 +246,7 @@ export function CreateProjectModal({ onClose, onCreated, initialIntent = "create
               <div className="dropzone-state">
                 <span className="dropzone-icon"><AudioWaveform size={24} /></span>
                 <strong>Arrastra un audio o selecciónalo</strong>
-                <span>WAV, MP3, M4A, AAC, OGG, FLAC o WebM · máx. 50 MB</span>
+                <span>WAV o MP3 · máx. 50 MB y 3 minutos</span>
                 <button
                   type="button"
                   className="btn btn-secondary btn-sm"
@@ -215,7 +274,7 @@ export function CreateProjectModal({ onClose, onCreated, initialIntent = "create
                 <span>
                   {recorder.isRecording
                     ? "Canta o toca cerca del micrófono. Puedes detener cuando quieras."
-                    : "La captura se procesa en este dispositivo y no se sube a ningún servidor."}
+                    : "Permite el acceso al micrófono; después se cargará la toma al backend."}
                 </span>
               </div>
             </div>
@@ -276,10 +335,16 @@ export function CreateProjectModal({ onClose, onCreated, initialIntent = "create
         )}
 
         {error && <div className="form-error" role="alert">{error}</div>}
+        {uploading && (
+          <div className="upload-progress" role="status" aria-live="polite">
+            <span>Subiendo audio al backend… {uploadProgress}%</span>
+            <progress max="100" value={uploadProgress} aria-label="Progreso de carga de audio" />
+          </div>
+        )}
 
         <p className="helper-text">
-          El audio se mantiene en memoria durante esta sesión del navegador. El análisis y la
-          corrección reales se conectarán al backend.
+          Se admiten archivos WAV o MP3 de hasta 50 MB y 3 minutos. El backend guarda la toma
+          original y una versión normalizada para su procesamiento.
         </p>
 
         <div className="modal-actions">
@@ -289,9 +354,21 @@ export function CreateProjectModal({ onClose, onCreated, initialIntent = "create
           <button
             type="submit"
             className="btn btn-primary"
-            disabled={audio.status === "loading" || recorder.isRecording || recorder.isRequesting}
+            disabled={
+              creating ||
+              uploading ||
+              audio.status === "loading" ||
+              recorder.isRecording ||
+              recorder.isRequesting
+            }
           >
-            Crear y abrir editor
+            {creating
+              ? "Creando proyecto…"
+              : uploading
+                ? `Subiendo ${uploadProgress}%`
+                : createdProject && audio.asset
+                  ? "Reintentar carga"
+                  : "Crear y abrir editor"}
           </button>
         </div>
       </form>

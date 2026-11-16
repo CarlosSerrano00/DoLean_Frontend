@@ -1,4 +1,5 @@
 import { API_BASE_URL } from "./config";
+import { getErrorMessage } from "./errorMessage";
 
 export async function request(path, options = {}) {
   if (!API_BASE_URL) {
@@ -7,12 +8,19 @@ export async function request(path, options = {}) {
 
   const baseUrl = API_BASE_URL.endsWith("/") ? API_BASE_URL : `${API_BASE_URL}/`;
   const url = new URL(path.replace(/^\//, ""), baseUrl);
+  const { accessToken, headers, ...fetchOptions } = options;
+  const requestHeaders = new Headers(headers);
+  if (accessToken) requestHeaders.set("Authorization", `Bearer ${accessToken}`);
+  if (fetchOptions.body && !requestHeaders.has("Content-Type")) {
+    requestHeaders.set("Content-Type", "application/json");
+  }
+
   let response;
 
   try {
-    response = await fetch(url, options);
+    response = await fetch(url, { ...fetchOptions, headers: requestHeaders });
   } catch (error) {
-    throw new Error("No fue posible conectar con el servicio.", { cause: error });
+    throw new Error("No fue posible conectar con el backend. Verifica que esté activo y que CORS permita este origen.", { cause: error });
   }
 
   if (response.status === 204) return null;
@@ -23,10 +31,7 @@ export async function request(path, options = {}) {
     : await response.text();
 
   if (!response.ok) {
-    const message = typeof payload === "object" && payload?.message
-      ? payload.message
-      : `La solicitud falló con el estado ${response.status}.`;
-    throw new Error(message);
+    throw new Error(getErrorMessage(payload, response.status));
   }
 
   return payload;

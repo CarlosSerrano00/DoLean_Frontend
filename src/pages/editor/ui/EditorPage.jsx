@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { Music2 } from "lucide-react";
 import { seedProjects, useProjects } from "../../../entities/project";
+import { useSession } from "../../../entities/user";
 import {
   TIMELINE_SECONDS,
   correctNote,
@@ -13,7 +14,12 @@ import {
   splitNote,
   splitNoteAt
 } from "../../../entities/note";
-import { useAudioImport } from "../../../features/import-audio";
+import {
+  downloadProjectAudio,
+  listProjectAudio,
+  uploadProjectAudio,
+  useAudioImport
+} from "../../../features/import-audio";
 import { usePlayback } from "../../../features/transport";
 import { AUDIO_ACCEPT, slicePeaks } from "../../../shared/lib/audio/audioFiles";
 import { audioLibrary } from "../../../shared/lib/audio/audioLibrary";
@@ -43,6 +49,7 @@ export function EditorPage() {
   const { projectId } = useParams();
   const navigate = useNavigate();
   const { projects, setProjects } = useProjects();
+  const { session } = useSession();
   const project =
     projects.find((item) => item.id === projectId) ||
     seedProjects.find((item) => item.id === projectId) ||
@@ -62,7 +69,12 @@ export function EditorPage() {
     typeof window === "undefined" ? true : window.matchMedia("(min-width: 981px)").matches
   );
   const [audioAsset, setAudioAsset] = useState(() => audioLibrary.get(projectId));
+  const [audioFiles, setAudioFiles] = useState([]);
+  const [selectedAudioId, setSelectedAudioId] = useState("");
+  const [remoteAudioLoading, setRemoteAudioLoading] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState(0);
 
   const audioImport = useAudioImport();
   const fileInputRef = useRef(null);
@@ -85,6 +97,40 @@ export function EditorPage() {
   const playback = usePlayback({ duration: timelineDuration, audioUrl: audioAsset?.url });
   const selectedNote = notes.find((note) => note.id === selectedId) || null;
   const { toast, showToast, dismissToast } = useToast();
+
+  async function loadExistingAudio(audioFile) {
+    if (!audioFile || remoteAudioLoading || uploading) return;
+    setRemoteAudioLoading(true);
+    try {
+      const file = await downloadProjectAudio(audioFile, session.accessToken);
+      const decoded = await audioImport.importFile(file);
+      if (!decoded) return;
+      const asset = { ...decoded, remoteId: audioFile.id };
+      audioLibrary.register(projectId, asset);
+      setAudioAsset(asset);
+      setSelectedAudioId(audioFile.id);
+      setProjects((current) =>
+        current.map((item) =>
+          item.id === projectId
+            ? {
+                ...item,
+                files: audioFiles.length || item.files || 1,
+                source: asset.name,
+                duration: formatTime(asset.duration)
+              }
+            : item
+        )
+      );
+    } catch (error) {
+      showToast(error.message || "No fue posible recuperar el audio guardado.", {
+        title: "Audio no disponible",
+        tone: "error",
+        duration: 5000
+      });
+    } finally {
+      setRemoteAudioLoading(false);
+    }
+  }
 
   const markDirty = useCallback(() => {
     setSaveState("dirty");
@@ -245,26 +291,47 @@ export function EditorPage() {
     const decoded = await audioImport.importFile(file);
     if (!decoded) return;
 
-    audioLibrary.register(projectId, decoded);
-    setAudioAsset(decoded);
-    setProjects((current) =>
-      current.map((item) =>
-        item.id === projectId
-          ? {
-              ...item,
-              files: Math.max(1, item.files || 0),
-              source: decoded.name,
-              duration: formatTime(decoded.duration),
-              date: "Ahora",
-              status: "En edición"
-            }
-          : item
-      )
-    );
-    showToast("La forma de onda ya está disponible en el editor.", {
-      title: "Audio importado",
-      tone: "success"
-    });
+    setUploading(true);
+    setUploadProgress(0);
+    try {
+      const uploadedAudio = await uploadProjectAudio(
+        projectId,
+        decoded.file,
+        session.accessToken,
+        setUploadProgress
+      );
+      const registeredAsset = { ...decoded, remoteId: uploadedAudio.id };
+      audioLibrary.register(projectId, registeredAsset);
+      setAudioAsset(registeredAsset);
+      setAudioFiles((current) => [uploadedAudio, ...current]);
+      setSelectedAudioId(uploadedAudio.id);
+      setProjects((current) =>
+        current.map((item) =>
+          item.id === projectId
+            ? {
+                ...item,
+                files: (item.files || 0) + 1,
+                source: decoded.name,
+                duration: formatTime(decoded.duration),
+                date: "Ahora",
+                status: "En edición"
+              }
+            : item
+        )
+      );
+      showToast("El audio se cargó al backend y está listo para reproducirse.", {
+        title: "Audio cargado",
+        tone: "success"
+      });
+    } catch (error) {
+      showToast(error.message || "No fue posible cargar el audio.", {
+        title: "Error al cargar audio",
+        tone: "error",
+        duration: 5000
+      });
+    } finally {
+      setUploading(false);
+    }
   }
 
   function handleAbChange(mode) {
@@ -319,9 +386,66 @@ export function EditorPage() {
     editSnapshotRef.current = null;
     setSaveState("saved");
     setAudioAsset(audioLibrary.get(projectId));
+    setAudioFiles([]);
+    setSelectedAudioId(audioLibrary.get(projectId)?.remoteId || "");
+    setRemoteAudioLoading(false);
     setTool("select");
     setZoom(1);
   }, [projectId]);
+
+  useEffect(() => {
+    let active = true;
+    listProjectAudio(projectId, session.accessToken)
+      .then(async (response) => {
+        if (!active) return;
+        const files = response.items || [];
+        setAudioFiles(files);
+        const cached = audioLibrary.get(projectId);
+        if (cached) {
+          setAudioAsset(cached);
+          setSelectedAudioId(cached.remoteId || "");
+          return;
+        }
+        if (files.length === 0) return;
+
+        setRemoteAudioLoading(true);
+        try {
+          const file = await downloadProjectAudio(files[0], session.accessToken);
+          const decoded = await audioImport.importFile(file);
+          if (!active || !decoded) return;
+          const asset = { ...decoded, remoteId: files[0].id };
+          audioLibrary.register(projectId, asset);
+          setAudioAsset(asset);
+          setSelectedAudioId(files[0].id);
+          setProjects((current) =>
+            current.map((item) =>
+              item.id === projectId
+                ? {
+                    ...item,
+                    files: files.length,
+                    source: asset.name,
+                    duration: formatTime(asset.duration)
+                  }
+                : item
+            )
+          );
+        } finally {
+          if (active) setRemoteAudioLoading(false);
+        }
+      })
+      .catch((error) => {
+        if (active) {
+          showToast(error.message || "No fue posible consultar los audios guardados.", {
+            title: "Error al cargar audios",
+            tone: "error",
+            duration: 5000
+          });
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [projectId, session.accessToken]);
 
   useEffect(() => {
     if (audioImport.status === "error" && audioImport.error) {
@@ -332,6 +456,16 @@ export function EditorPage() {
       });
     }
   }, [audioImport.status, audioImport.error, showToast]);
+
+  useEffect(() => {
+    if (playback.playbackError) {
+      showToast(playback.playbackError, {
+        title: "No se pudo reproducir",
+        tone: "error",
+        duration: 5000
+      });
+    }
+  }, [playback.playbackError, showToast]);
 
   useEffect(() => {
     function handleShortcut(event) {
@@ -419,6 +553,25 @@ export function EditorPage() {
                 <span><i className="legend-corrected" /> Corregida</span>
               </div>
 
+              {audioFiles.length > 0 && (
+                <label className="existing-audio-select">
+                  <span className="sr-only">Audio guardado del proyecto</span>
+                  <select
+                    value={selectedAudioId}
+                    onChange={(event) => {
+                      const selected = audioFiles.find((item) => item.id === event.target.value);
+                      loadExistingAudio(selected);
+                    }}
+                    disabled={remoteAudioLoading || uploading}
+                    aria-label="Seleccionar audio guardado del proyecto"
+                  >
+                    {audioFiles.map((file) => (
+                      <option key={file.id} value={file.id}>{file.original_filename}</option>
+                    ))}
+                  </select>
+                </label>
+              )}
+
               <span className="tool-hint">{TOOL_HINTS[tool]}</span>
             </div>
 
@@ -431,7 +584,9 @@ export function EditorPage() {
                   abMode={abMode}
                   fileName={audioAsset?.name}
                   hasAudio={Boolean(audioAsset)}
-                  importing={audioImport.status === "loading"}
+                  importing={
+                    audioImport.status === "loading" || remoteAudioLoading || uploading
+                  }
                   onSeek={playback.seek}
                   onImport={() => fileInputRef.current?.click()}
                 />
@@ -472,6 +627,12 @@ export function EditorPage() {
             onVolume={playback.setVolume}
             onExport={handleExport}
           />
+          {uploading && (
+            <div className="upload-progress editor-upload-progress" role="status" aria-live="polite">
+              <span>Subiendo audio al backend… {uploadProgress}%</span>
+              <progress max="100" value={uploadProgress} aria-label="Progreso de carga de audio" />
+            </div>
+          )}
         </main>
 
         {inspectorOpen && (

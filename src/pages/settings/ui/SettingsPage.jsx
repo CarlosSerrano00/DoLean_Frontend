@@ -34,7 +34,7 @@ export function SettingsPage() {
           <div className="panel-heading">
             <div>
               <h2>Perfil de usuario</h2>
-              <p>Estos datos se guardan en localStorage.</p>
+              <p>El perfil local se conserva mientras dure esta sesión del navegador.</p>
             </div>
             <UserCircle size={20} />
           </div>
@@ -55,7 +55,7 @@ export function SettingsPage() {
             </label>
             <div className="settings-note">
               <Info size={15} />
-              No hay un servicio de usuarios conectado en esta versión.
+              El backend todavía no ofrece actualización del perfil.
             </div>
             <button className="btn btn-primary" type="submit">
               <Save size={15} /> Guardar perfil
@@ -114,8 +114,8 @@ export function SettingsPage() {
                 <dd className="mono">A4 · 440 Hz</dd>
               </div>
               <div>
-                <dt>Cuenta</dt>
-                <dd className="mono">{user?.email || "Sin sesión"}</dd>
+                <dt>Tokens de autenticación</dt>
+                <dd className="mono">sessionStorage</dd>
               </div>
             </dl>
             <div className="settings-note">

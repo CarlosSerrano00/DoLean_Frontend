@@ -3,11 +3,15 @@ import { ArrowRight, Lock, Mail, Sparkles, UserCircle } from "lucide-react";
 import { NavLink, useNavigate } from "react-router-dom";
 import { useSession } from "../../../entities/user";
 import { AuthLayout } from "../../../widgets/auth-layout";
-import { createDemoUser, validateRegistration } from "../../../features/authentication";
+import {
+  registerAndAuthenticate,
+  validateRegistration,
+  validateRegistrationName
+} from "../../../features/authentication";
 import { Spinner } from "../../../shared/ui";
 
 export function RegisterPage() {
-  const { setUser } = useSession();
+  const { setSession } = useSession();
   const navigate = useNavigate();
   const [form, setForm] = useState({ name: "", email: "", password: "", confirm: "" });
   const [accepted, setAccepted] = useState(false);
@@ -16,10 +20,11 @@ export function RegisterPage() {
 
   const update = (key) => (event) => setForm({ ...form, [key]: event.target.value });
 
-  function submit(event) {
+  async function submit(event) {
     event.preventDefault();
     if (loading) return;
-    const validationError = validateRegistration({ ...form, accepted });
+    const validationError = validateRegistrationName(form.name) ||
+      validateRegistration({ ...form, accepted });
     if (validationError) {
       setError(validationError);
       return;
@@ -27,10 +32,15 @@ export function RegisterPage() {
 
     setError("");
     setLoading(true);
-    window.setTimeout(() => {
-      setUser(createDemoUser(form.name, form.email));
+    try {
+      const session = await registerAndAuthenticate(form);
+      setSession(session);
       navigate("/app");
-    }, 520);
+    } catch (requestError) {
+      setError(requestError.message || "No fue posible crear la cuenta. Inténtalo nuevamente.");
+    } finally {
+      setLoading(false);
+    }
   }
 
   return (
@@ -38,7 +48,7 @@ export function RegisterPage() {
       <div className="auth-heading">
         <span className="auth-kicker">EMPIEZA A CREAR</span>
         <h2>Crear cuenta</h2>
-        <p>Prepara tu espacio de trabajo. Todo queda en este navegador.</p>
+        <p>Crea tu cuenta para acceder a tu espacio de trabajo.</p>
       </div>
 
       <form className="form-stack" onSubmit={submit} aria-busy={loading}>
@@ -63,14 +73,14 @@ export function RegisterPage() {
             <span className="field-label">Contraseña</span>
             <span className="input-wrap">
               <Lock size={16} aria-hidden="true" />
-              <input type="password" value={form.password} onChange={update("password")} placeholder="Mínimo 6 caracteres" autoComplete="new-password" required />
+              <input type="password" value={form.password} onChange={update("password")} placeholder="Mínimo 8 caracteres" autoComplete="new-password" minLength={8} maxLength={128} required />
             </span>
           </label>
           <label className="field">
             <span className="field-label">Confirmar</span>
             <span className="input-wrap">
               <Lock size={16} aria-hidden="true" />
-              <input type="password" value={form.confirm} onChange={update("confirm")} placeholder="Repite la contraseña" autoComplete="new-password" required />
+              <input type="password" value={form.confirm} onChange={update("confirm")} placeholder="Repite la contraseña" autoComplete="new-password" minLength={8} maxLength={128} required />
             </span>
           </label>
         </div>
@@ -93,7 +103,7 @@ export function RegisterPage() {
 
       <div className="demo-hint">
         <Sparkles size={14} />
-        Registro local de demostración. No se envía información a un servidor.
+        El nombre se conserva solo en esta sesión; correo y contraseña se envían al backend.
       </div>
     </AuthLayout>
   );

@@ -1,15 +1,23 @@
 import { readJSON, removeItem, writeJSON } from "../../../shared/lib/storage/jsonStorage";
 
-const SESSION_KEY = "dolean_user";
+const SESSION_KEY = "dolean_session";
 
 export const sessionRepository = {
   get() {
-    return readJSON(SESSION_KEY, null);
+    const legacyUser = window.localStorage.getItem("dolean_user");
+    if (legacyUser) window.localStorage.removeItem("dolean_user");
+
+    const session = readJSON(SESSION_KEY, null, window.sessionStorage);
+    if (!session?.user || !session.accessToken || !session.refreshToken || !session.expiresAt) {
+      return null;
+    }
+
+    return session;
   },
-  save(user) {
-    writeJSON(SESSION_KEY, user);
+  save(session) {
+    writeJSON(SESSION_KEY, session, window.sessionStorage);
   },
   clear() {
-    removeItem(SESSION_KEY);
+    removeItem(SESSION_KEY, window.sessionStorage);
   }
 };

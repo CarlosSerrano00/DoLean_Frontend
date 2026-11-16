@@ -1,6 +1,11 @@
 export {
-  createDemoSession,
-  createDemoUser,
+  authenticateUser,
+  closeAuthenticatedSession,
+  registerAndAuthenticate,
+  renewAuthenticatedSession
+} from "./model/authenticateUser";
+export {
   validateLoginCredentials,
-  validateRegistration
+  validateRegistration,
+  validateRegistrationName
 } from "./model/authentication";

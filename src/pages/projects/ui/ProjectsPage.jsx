@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
 import { FolderOpen, Mic, Plus, Search, Trash2, Upload } from "lucide-react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { ProjectCard, useProjects } from "../../../entities/project";
+import { ProjectCard, projectRepository, useProjects } from "../../../entities/project";
+import { useSession } from "../../../entities/user";
 import { CreateProjectModal } from "../../../features/create-project";
-import { removeProject, renameProject } from "../../../features/project-actions";
 import { audioLibrary } from "../../../shared/lib/audio/audioLibrary";
 import { useToast } from "../../../shared/lib/hooks/useToast";
 import { Modal, Toast } from "../../../shared/ui";
@@ -11,7 +11,14 @@ import { Modal, Toast } from "../../../shared/ui";
 const FILTERS = ["Todos", "Listo", "En edición"];
 
 export function ProjectsPage() {
-  const { projects, setProjects } = useProjects();
+  const {
+    projects,
+    setProjects,
+    projectsLoading,
+    projectsError,
+    refreshProjects
+  } = useProjects();
+  const { session } = useSession();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const [query, setQuery] = useState(searchParams.get("q") || "");
@@ -20,6 +27,8 @@ export function ProjectsPage() {
   const [renameTarget, setRenameTarget] = useState(null);
   const [renameValue, setRenameValue] = useState("");
   const [deleteTarget, setDeleteTarget] = useState(null);
+  const [projectActionError, setProjectActionError] = useState("");
+  const [projectActionLoading, setProjectActionLoading] = useState(false);
   const { toast, showToast, dismissToast } = useToast();
 
   useEffect(() => {
@@ -32,8 +41,12 @@ export function ProjectsPage() {
     return matchesQuery && matchesFilter;
   });
 
+  function rememberProject(project) {
+    setProjects((current) => [project, ...current.filter((item) => item.id !== project.id)]);
+  }
+
   function handleCreated(project) {
-    setProjects((current) => [project, ...current]);
+    rememberProject(project);
     setCreateIntent(null);
     navigate(`/app/editor/${project.id}`);
   }
@@ -43,26 +56,52 @@ export function ProjectsPage() {
     setRenameValue(project.name);
   }
 
-  function submitRename(event) {
+  async function submitRename(event) {
     event.preventDefault();
-    if (!renameValue.trim()) return;
-    setProjects((current) => renameProject(current, renameTarget.id, renameValue));
-    showToast("El nombre del proyecto se actualizó.", {
-      title: "Proyecto renombrado",
-      tone: "success"
-    });
-    setRenameTarget(null);
+    if (!renameValue.trim() || projectActionLoading) return;
+    setProjectActionLoading(true);
+    setProjectActionError("");
+    try {
+      const updated = await projectRepository.update(session.accessToken, renameTarget.id, {
+        name: renameValue.trim()
+      });
+      setProjects((current) =>
+        current.map((project) =>
+          project.id === updated.id
+            ? { ...project, name: updated.name, date: updated.date }
+            : project
+        )
+      );
+      showToast("El nombre del proyecto se actualizó en el backend.", {
+        title: "Proyecto renombrado",
+        tone: "success"
+      });
+      setRenameTarget(null);
+    } catch (error) {
+      setProjectActionError(error.message || "No fue posible renombrar el proyecto.");
+    } finally {
+      setProjectActionLoading(false);
+    }
   }
 
-  function confirmDelete() {
-    if (!deleteTarget) return;
-    setProjects((current) => removeProject(current, deleteTarget.id));
-    audioLibrary.remove(deleteTarget.id);
-    showToast(`"${deleteTarget.name}" se eliminó de este navegador.`, {
-      title: "Proyecto eliminado",
-      tone: "warning"
-    });
-    setDeleteTarget(null);
+  async function confirmDelete() {
+    if (!deleteTarget || projectActionLoading) return;
+    setProjectActionLoading(true);
+    setProjectActionError("");
+    try {
+      await projectRepository.remove(session.accessToken, deleteTarget.id);
+      setProjects((current) => current.filter((project) => project.id !== deleteTarget.id));
+      audioLibrary.remove(deleteTarget.id);
+      showToast(`"${deleteTarget.name}" se eliminó del backend.`, {
+        title: "Proyecto eliminado",
+        tone: "warning"
+      });
+      setDeleteTarget(null);
+    } catch (error) {
+      setProjectActionError(error.message || "No fue posible eliminar el proyecto.");
+    } finally {
+      setProjectActionLoading(false);
+    }
   }
 
   return (
@@ -114,6 +153,16 @@ export function ProjectsPage() {
         </span>
       </div>
 
+      {projectsError && (
+        <div className="form-error project-load-error" role="alert">
+          <span>{projectsError}</span>
+          <button type="button" className="text-button" onClick={refreshProjects}>
+            Reintentar
+          </button>
+        </div>
+      )}
+      {projectActionError && <div className="form-error" role="alert">{projectActionError}</div>}
+
       <div className="project-stack project-stack-full">
         {filtered.map((project) => (
           <ProjectCard
@@ -127,7 +176,8 @@ export function ProjectsPage() {
         ))}
       </div>
 
-      {filtered.length === 0 && (
+      {projectsLoading && <p className="helper-text" role="status">Cargando proyectos…</p>}
+      {!projectsLoading && filtered.length === 0 && !projectsError && (
         <div className="empty-state">
           <span className="empty-icon"><FolderOpen size={24} /></span>
           <h3>{projects.length === 0 ? "Tu biblioteca está vacía" : "No encontramos proyectos"}</h3>
@@ -152,6 +202,7 @@ export function ProjectsPage() {
         <CreateProjectModal
           initialIntent={createIntent}
           onClose={() => setCreateIntent(null)}
+          onProjectCreated={rememberProject}
           onCreated={handleCreated}
         />
       )}
@@ -159,10 +210,11 @@ export function ProjectsPage() {
       {renameTarget && (
         <Modal
           title="Renombrar proyecto"
-          description="El cambio se guarda en este navegador."
+          description="El cambio se guardará en el backend."
           onClose={() => setRenameTarget(null)}
         >
           <form className="form-stack" onSubmit={submitRename}>
+            {projectActionError && <div className="form-error" role="alert">{projectActionError}</div>}
             <label className="field">
               <span className="field-label">Nombre del proyecto</span>
               <input
@@ -174,11 +226,11 @@ export function ProjectsPage() {
               />
             </label>
             <div className="modal-actions">
-              <button type="button" className="btn btn-ghost" onClick={() => setRenameTarget(null)}>
+              <button type="button" className="btn btn-ghost" onClick={() => setRenameTarget(null)} disabled={projectActionLoading}>
                 Cancelar
               </button>
-              <button type="submit" className="btn btn-primary" disabled={!renameValue.trim()}>
-                Guardar nombre
+              <button type="submit" className="btn btn-primary" disabled={!renameValue.trim() || projectActionLoading}>
+                {projectActionLoading ? "Guardando…" : "Guardar nombre"}
               </button>
             </div>
           </form>
@@ -188,20 +240,20 @@ export function ProjectsPage() {
       {deleteTarget && (
         <Modal
           title="Eliminar proyecto"
-          description="Esta acción no se puede deshacer."
+          description="Se eliminará el proyecto del backend. Esta acción no se puede deshacer."
           onClose={() => setDeleteTarget(null)}
         >
+          {projectActionError && <div className="form-error" role="alert">{projectActionError}</div>}
           <div className="delete-confirm">
             <span className="delete-confirm-icon"><Trash2 size={20} /></span>
             <p>
-              Se eliminará <strong>{deleteTarget.name}</strong> y sus notas guardadas en este
-              navegador. El archivo de audio original no se borra del equipo.
+              Se eliminará <strong>{deleteTarget.name}</strong> de la biblioteca de tu cuenta.
             </p>
           </div>
           <div className="modal-actions">
-            <button className="btn btn-ghost" onClick={() => setDeleteTarget(null)}>Cancelar</button>
-            <button className="btn btn-danger" onClick={confirmDelete}>
-              <Trash2 size={14} /> Eliminar proyecto
+            <button className="btn btn-ghost" onClick={() => setDeleteTarget(null)} disabled={projectActionLoading}>Cancelar</button>
+            <button className="btn btn-danger" onClick={confirmDelete} disabled={projectActionLoading}>
+              <Trash2 size={14} /> {projectActionLoading ? "Eliminando…" : "Eliminar proyecto"}
             </button>
           </div>
         </Modal>

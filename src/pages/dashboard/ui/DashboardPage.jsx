@@ -8,15 +8,19 @@ import { useToast } from "../../../shared/lib/hooks/useToast";
 import { Toast } from "../../../shared/ui";
 
 export function DashboardPage() {
-  const { projects, setProjects } = useProjects();
+  const { projects, setProjects, projectsLoading, projectsError, refreshProjects } = useProjects();
   const { user } = useSession();
   const navigate = useNavigate();
   const [createIntent, setCreateIntent] = useState(null);
   const { toast, showToast, dismissToast } = useToast();
   const latest = projects[0];
 
+  function rememberProject(project) {
+    setProjects((current) => [project, ...current.filter((item) => item.id !== project.id)]);
+  }
+
   function handleCreated(project) {
-    setProjects((current) => [project, ...current]);
+    rememberProject(project);
     setCreateIntent(null);
     showToast("El proyecto se creó y está listo para editar.", {
       title: "Nuevo proyecto",
@@ -47,9 +51,9 @@ export function DashboardPage() {
             </button>
           </div>
           <div className="studio-hero-meta">
-            <span className="mono">{projects.length} {projects.length === 1 ? "proyecto local" : "proyectos locales"}</span>
+            <span className="mono">{projects.length} {projects.length === 1 ? "proyecto" : "proyectos"}</span>
             <span className="studio-hero-separator" />
-            <span>Cuenta local · sin backend</span>
+            <span>Sesión autenticada · proyectos sincronizados</span>
           </div>
         </div>
 
@@ -83,6 +87,15 @@ export function DashboardPage() {
           </button>
         </div>
 
+        {projectsError && (
+          <div className="form-error project-load-error" role="alert">
+            <span>{projectsError}</span>
+            <button type="button" className="text-button" onClick={refreshProjects}>
+              Reintentar
+            </button>
+          </div>
+        )}
+        {projectsLoading && <p className="helper-text" role="status">Cargando proyectos…</p>}
         <div className="project-stack">
           {projects.slice(0, 3).map((project) => (
             <ProjectCard
@@ -93,7 +106,7 @@ export function DashboardPage() {
             />
           ))}
 
-          {projects.length === 0 && (
+          {projects.length === 0 && !projectsLoading && !projectsError && (
             <div className="empty-state">
               <span className="empty-icon"><FolderOpen size={24} /></span>
               <h3>Aún no hay proyectos</h3>
@@ -126,6 +139,7 @@ export function DashboardPage() {
         <CreateProjectModal
           initialIntent={createIntent}
           onClose={() => setCreateIntent(null)}
+          onProjectCreated={rememberProject}
           onCreated={handleCreated}
         />
       )}

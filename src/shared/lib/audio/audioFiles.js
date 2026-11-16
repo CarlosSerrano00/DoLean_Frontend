@@ -1,14 +1,15 @@
-const AUDIO_EXTENSION = /\.(wav|wave|mp3|m4a|aac|ogg|oga|opus|flac|webm|aiff?|mp4)$/i;
-const AUDIO_MIME = /^audio\//i;
-const MAX_FILE_BYTES = 50 * 1024 * 1024;
+import { audioBufferToWav } from "./wav.js";
 
-export const AUDIO_ACCEPT =
-  ".wav,.wave,.mp3,.m4a,.aac,.ogg,.oga,.opus,.flac,.webm,.aiff,.aif,audio/*";
+const AUDIO_EXTENSION = /\.(wav|mp3)$/i;
+const MAX_FILE_BYTES = 50 * 1024 * 1024;
+export const MAX_AUDIO_DURATION_SECONDS = 180;
+
+export const AUDIO_ACCEPT = ".wav,.mp3,audio/wav,audio/x-wav,audio/mpeg,audio/mp3";
 
 export function validateAudioFile(file) {
   if (!file) return "Selecciona un archivo de audio.";
-  if (!AUDIO_MIME.test(file.type || "") && !AUDIO_EXTENSION.test(file.name || "")) {
-    return "Formato no compatible. Usa WAV, MP3, M4A, AAC, OGG, FLAC o WebM.";
+  if (!AUDIO_EXTENSION.test(file.name || "")) {
+    return "Formato no compatible. El backend admite archivos WAV o MP3.";
   }
   if (file.size === 0) return "El archivo está vacío o no se puede leer.";
   if (file.size > MAX_FILE_BYTES) return "El archivo supera el límite de 50 MB.";
@@ -60,6 +61,9 @@ export async function decodeAudioFile(file) {
 
   try {
     const audioBuffer = await context.decodeAudioData(arrayBuffer.slice(0));
+    if (audioBuffer.duration > MAX_AUDIO_DURATION_SECONDS) {
+      throw new Error("La duración supera el máximo permitido de 3 minutos.");
+    }
     return {
       file,
       name: file.name,
@@ -72,10 +76,43 @@ export async function decodeAudioFile(file) {
       audioBuffer,
       url: URL.createObjectURL(file)
     };
-  } catch {
+  } catch (error) {
+    if (error instanceof Error && error.message === "La duración supera el máximo permitido de 3 minutos.") {
+      throw error;
+    }
     throw new Error(
       "El navegador no pudo decodificar este archivo. Prueba con un WAV o MP3 válido."
     );
+  } finally {
+    await context.close().catch(() => {});
+  }
+}
+
+export async function convertRecordingToWav(file) {
+  const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+  if (!AudioContextClass) {
+    throw new Error("Este navegador no admite convertir la grabación a WAV.");
+  }
+
+  const context = new AudioContextClass();
+  try {
+    let audioBuffer;
+    try {
+      audioBuffer = await context.decodeAudioData(await file.arrayBuffer());
+    } catch (error) {
+      throw new Error("No fue posible decodificar la grabación del micrófono.", { cause: error });
+    }
+
+    if (audioBuffer.duration > MAX_AUDIO_DURATION_SECONDS) {
+      throw new Error("La grabación supera el máximo permitido de 3 minutos.");
+    }
+
+    const wavBlob = audioBufferToWav(audioBuffer);
+    if (wavBlob.size > MAX_FILE_BYTES) {
+      throw new Error("La grabación convertida supera el límite de 50 MB.");
+    }
+
+    return new File([wavBlob], file.name.replace(/\.[^/.]+$/, ".wav"), { type: "audio/wav" });
   } finally {
     await context.close().catch(() => {});
   }

@@ -1,5 +1,5 @@
-export function readJSON(key, fallback) {
-  const rawValue = window.localStorage.getItem(key);
+export function readJSON(key, fallback, storage = window.localStorage) {
+  const rawValue = storage.getItem(key);
   if (rawValue === null) return fallback;
 
   try {
@@ -10,10 +10,10 @@ export function readJSON(key, fallback) {
   }
 }
 
-export function writeJSON(key, value) {
-  window.localStorage.setItem(key, JSON.stringify(value));
+export function writeJSON(key, value, storage = window.localStorage) {
+  storage.setItem(key, JSON.stringify(value));
 }
 
-export function removeItem(key) {
-  window.localStorage.removeItem(key);
+export function removeItem(key, storage = window.localStorage) {
+  storage.removeItem(key);
 }

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createVoiceRecordingSession } from "../../../shared/lib/audio/recorder";
+import { convertRecordingToWav } from "../../../shared/lib/audio/audioFiles";
 
 export function useAudioRecorder() {
   const [status, setStatus] = useState("idle");
@@ -7,6 +8,7 @@ export function useAudioRecorder() {
   const [error, setError] = useState("");
   const [file, setFile] = useState(null);
   const sessionRef = useRef(null);
+  const generationRef = useRef(0);
   const timerRef = useRef(null);
   const startedAtRef = useRef(0);
 
@@ -17,6 +19,8 @@ export function useAudioRecorder() {
 
   const start = useCallback(async () => {
     if (status === "requesting" || status === "recording") return;
+    const generation = generationRef.current + 1;
+    generationRef.current = generation;
     setStatus("requesting");
     setError("");
     setFile(null);
@@ -24,6 +28,10 @@ export function useAudioRecorder() {
 
     try {
       const session = await createVoiceRecordingSession();
+      if (generationRef.current !== generation) {
+        session.cancel();
+        return;
+      }
       sessionRef.current = session;
       session.start();
       startedAtRef.current = Date.now();
@@ -33,6 +41,9 @@ export function useAudioRecorder() {
         setSeconds((Date.now() - startedAtRef.current) / 1000);
       }, 200);
     } catch (recordingError) {
+      if (generationRef.current !== generation) return;
+      sessionRef.current?.cancel();
+      sessionRef.current = null;
       setError(recordingError.message);
       setStatus("error");
     }
@@ -44,25 +55,27 @@ export function useAudioRecorder() {
     clearTimer();
     setStatus("processing");
     try {
-      const recordedFile = await session.stop();
+      const capturedFile = await session.stop();
       sessionRef.current = null;
       setSeconds((Date.now() - startedAtRef.current) / 1000);
-      if (!recordedFile) {
+      if (!capturedFile) {
         setError("No se capturó audio. Intenta grabar de nuevo.");
         setStatus("error");
         return null;
       }
+      const recordedFile = await convertRecordingToWav(capturedFile);
       setFile(recordedFile);
       setStatus("ready");
       return recordedFile;
-    } catch {
-      setError("No fue posible finalizar la grabación.");
+    } catch (recordingError) {
+      setError(recordingError.message || "No fue posible finalizar la grabación.");
       setStatus("error");
       return null;
     }
   }, [clearTimer]);
 
   const cancel = useCallback(() => {
+    generationRef.current += 1;
     clearTimer();
     sessionRef.current?.cancel();
     sessionRef.current = null;
@@ -73,7 +86,10 @@ export function useAudioRecorder() {
   }, [clearTimer]);
 
   const reset = useCallback(() => {
+    generationRef.current += 1;
     clearTimer();
+    sessionRef.current?.cancel();
+    sessionRef.current = null;
     setStatus("idle");
     setSeconds(0);
     setError("");
@@ -81,6 +97,7 @@ export function useAudioRecorder() {
   }, [clearTimer]);
 
   useEffect(() => () => {
+    generationRef.current += 1;
     clearTimer();
     sessionRef.current?.cancel();
   }, [clearTimer]);

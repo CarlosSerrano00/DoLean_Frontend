@@ -33,7 +33,13 @@ export async function createVoiceRecordingSession() {
   }
 
   const chunks = [];
-  const recorder = new MediaRecorder(stream);
+  let recorder;
+  try {
+    recorder = new MediaRecorder(stream);
+  } catch (error) {
+    stream.getTracks().forEach((track) => track.stop());
+    throw new Error("El navegador no pudo iniciar la grabación de audio.", { cause: error });
+  }
   recorder.addEventListener("dataavailable", (event) => {
     if (event.data.size > 0) chunks.push(event.data);
   });

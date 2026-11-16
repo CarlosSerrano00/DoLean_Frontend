@@ -5,6 +5,7 @@ export function usePlayback({ duration, audioUrl }) {
   const [currentTime, setCurrentTime] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
   const [volume, setVolumeState] = useState(0.8);
+  const [playbackError, setPlaybackError] = useState("");
   const audioRef = useRef(null);
   const frameRef = useRef(null);
   const timeRef = useRef(0);
@@ -25,9 +26,23 @@ export function usePlayback({ duration, audioUrl }) {
     const audio = new Audio(audioUrl);
     audio.preload = "auto";
     audio.volume = volumeRef.current;
+    const handleAudioError = () => {
+      setIsPlaying(false);
+      setPlaybackError("No se pudo leer o reproducir el archivo. Selecciona otro WAV o MP3.");
+    };
+    const handleAudioEnded = () => {
+      const endTime = Number.isFinite(audio.duration) ? audio.duration : timeRef.current;
+      setCurrentTime(endTime);
+      timeRef.current = endTime;
+      setIsPlaying(false);
+    };
+    audio.addEventListener("error", handleAudioError);
+    audio.addEventListener("ended", handleAudioEnded);
     audioRef.current = audio;
 
     return () => {
+      audio.removeEventListener("error", handleAudioError);
+      audio.removeEventListener("ended", handleAudioEnded);
       audio.pause();
       audio.removeAttribute("src");
       audio.load();
@@ -60,6 +75,11 @@ export function usePlayback({ duration, audioUrl }) {
   }, []);
 
   const play = useCallback(() => {
+    setPlaybackError("");
+    if (!audioRef.current) {
+      setPlaybackError("No hay un archivo de audio disponible para reproducir.");
+      return;
+    }
     if (timeRef.current >= durationRef.current - 0.02) {
       setCurrentTime(0);
       timeRef.current = 0;
@@ -95,19 +115,14 @@ export function usePlayback({ duration, audioUrl }) {
     if (audio) {
       audio.currentTime = timeRef.current;
       audio.play().catch(() => {
-        /* Autoplay can be blocked; the visual transport still advances. */
+        setIsPlaying(false);
+        setPlaybackError("El navegador no pudo reproducir este archivo de audio.");
       });
     }
 
-    let lastTick = performance.now();
-    const tick = (now) => {
-      const delta = Math.min(0.1, (now - lastTick) / 1000);
-      lastTick = now;
+    const tick = () => {
       const liveAudio = audioRef.current;
-      const nextTime =
-        liveAudio && !liveAudio.paused
-          ? liveAudio.currentTime
-          : timeRef.current + delta;
+      const nextTime = liveAudio ? liveAudio.currentTime : timeRef.current + delta;
 
       if (nextTime >= durationRef.current) {
         setCurrentTime(durationRef.current);
@@ -137,5 +152,16 @@ export function usePlayback({ duration, audioUrl }) {
     audioRef.current?.pause();
   }, []);
 
-  return { currentTime, isPlaying, play, pause, toggle, stop, seek, volume, setVolume };
+  return {
+    currentTime,
+    isPlaying,
+    playbackError,
+    play,
+    pause,
+    toggle,
+    stop,
+    seek,
+    volume,
+    setVolume
+  };
 }

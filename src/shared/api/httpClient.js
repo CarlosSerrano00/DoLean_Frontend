@@ -94,7 +94,7 @@ export async function request(path, options = {}) {
       throw new Error("El backend devolvió una respuesta que no se pudo leer.", { cause: error });
     }
     throw new NetworkRequestError(
-      "No fue posible conectar con el backend. Verifica que esté activo y que CORS permita este origen.",
+      "No fue posible conectar con el servidor. Si estaba inactivo o reiniciándose puede tardar hasta un minuto: espera unos segundos e inténtalo de nuevo.",
       error
     );
   } finally {

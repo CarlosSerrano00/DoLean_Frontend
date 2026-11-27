@@ -18,7 +18,7 @@ import {
   RequestTimeoutError
 } from "../../../shared/api/httpClient.js";
 
-const POLL_DELAYS_MS = [1200, 1800, 2500, 3500, 5000];
+const POLL_DELAYS_MS = [600, 800, 1000, 1200, 1500, 2500, 5000];
 const MAX_POLL_MS = 5 * 60 * 1000;
 const MAX_NETWORK_ERRORS = 3;
 

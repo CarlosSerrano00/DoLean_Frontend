@@ -28,6 +28,7 @@ export {
   buildFrequencyTicks,
   buildPitchSegments,
   buildTimeTicks,
+  findPitchSegmentAtTime,
   frequencyToRatio,
   frequencyToY,
   getFrequencyRange

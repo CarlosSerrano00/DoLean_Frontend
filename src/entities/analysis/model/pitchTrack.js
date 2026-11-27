@@ -21,11 +21,40 @@ export function buildPitchSegments(notes = []) {
       id: note.id,
       pitch: note.pitch,
       frequency: Number(note.frequencyHz),
+      cents: (
+        note?.cents !== null
+        && note?.cents !== undefined
+        && note?.cents !== ""
+        && Number.isFinite(Number(note.cents))
+      ) ? Number(note.cents) : null,
       start: Number(note.start),
       end: Number(note.end),
       confidence: Number.isFinite(Number(note.confidence)) ? clamp(Number(note.confidence), 0, 1) : null
     }))
     .sort((left, right) => left.start - right.start || left.end - right.end);
+}
+
+export function findPitchSegmentAtTime(segments = [], time, toleranceSeconds = 0) {
+  if (!Array.isArray(segments) || !segments.length) return null;
+  const target = Number(time);
+  if (!Number.isFinite(target)) return null;
+
+  const exact = segments.find((segment) => target >= segment.start && target <= segment.end);
+  if (exact) return exact;
+
+  const tolerance = Math.max(0, Number(toleranceSeconds) || 0);
+  if (tolerance <= 0) return null;
+
+  let nearest = null;
+  let nearestDistance = tolerance;
+  for (const segment of segments) {
+    const distance = target < segment.start ? segment.start - target : target - segment.end;
+    if (distance <= nearestDistance) {
+      nearest = segment;
+      nearestDistance = distance;
+    }
+  }
+  return nearest;
 }
 
 export function getFrequencyRange(segments = [], { paddingOctaves = 0.22 } = {}) {

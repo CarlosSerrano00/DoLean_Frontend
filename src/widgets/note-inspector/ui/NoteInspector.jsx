@@ -119,6 +119,8 @@ export function NoteInspector({
   onEditStart,
   onEditEnd,
   onSetPitch,
+  onPreviewDrift,
+  onCommitDrift,
   onSplit,
   onDelete,
   onCorrect,
@@ -319,11 +321,33 @@ export function NoteInspector({
       <div className="drift-heading">
         <div>
           <span>Deriva de afinación</span>
-          <small>{driftAverage === null ? "Sin datos" : `Media ${formatCents(driftAverage)} cents`}</small>
+          <small>
+            {driftAverage === null
+              ? "Sin datos por frame (requiere G2 del backend)"
+              : `Media ${formatCents(driftAverage)} cents`}
+          </small>
         </div>
         <span className="tag-soft">cents</span>
       </div>
       <DriftChart drift={note.drift || []} />
+
+      <RangeField
+        label="Estabilización de deriva"
+        value={Number.isFinite(Number(note.driftReduction)) ? Number(note.driftReduction) : 0}
+        display={`${Number.isFinite(Number(note.driftReduction)) ? Number(note.driftReduction) : 0} %`}
+        min={0}
+        max={100}
+        step={5}
+        unit="%"
+        onChange={(value) => onPreviewDrift?.(note.id, value)}
+        onStep={(direction) => {
+          const current = Number(note.driftReduction) || 0;
+          const next = Math.min(100, Math.max(0, current + direction * 5));
+          onCommitDrift?.(note.id, next);
+        }}
+        onEditStart={onEditStart}
+        onEditEnd={onEditEnd}
+      />
 
       <div className="inspector-actions">
         <button

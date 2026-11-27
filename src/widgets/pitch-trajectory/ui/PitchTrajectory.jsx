@@ -3,10 +3,11 @@ import { Activity, Waves } from "lucide-react";
 import {
   buildFrequencyTicks,
   buildTimeTicks,
+  findPitchSegmentAtTime,
   frequencyToY,
   getFrequencyRange
 } from "../../../entities/analysis";
-import { formatTime } from "../../../shared/lib/format";
+import { formatCents, formatTime, formatTimePrecise } from "../../../shared/lib/format";
 
 const DEFAULT_HEIGHT = 148;
 
@@ -23,16 +24,23 @@ export function PitchTrajectory({
   selectedId = null,
   height = DEFAULT_HEIGHT,
   emptyMessage = "No hay datos de frecuencia fundamental para este análisis.",
-  onSeek
+  onSeek,
+  onSelect
 }) {
   const canvasRef = useRef(null);
   const wrapRef = useRef(null);
   const [width, setWidth] = useState(0);
+  const [hoverTime, setHoverTime] = useState(null);
 
   const safeDuration = Number(duration) > 0 ? Number(duration) : 1;
   const range = useMemo(() => getFrequencyRange(segments), [segments]);
   const frequencyTicks = useMemo(() => buildFrequencyTicks(range), [range]);
   const timeTicks = useMemo(() => buildTimeTicks(safeDuration, 6), [safeDuration]);
+  const hoverSegment = useMemo(() => (
+    hoverTime === null
+      ? null
+      : findPitchSegmentAtTime(segments, hoverTime, safeDuration * 0.012)
+  ), [hoverTime, segments, safeDuration]);
 
   useEffect(() => {
     const element = wrapRef.current;
@@ -138,6 +146,18 @@ export function PitchTrajectory({
     context.lineTo(Math.round(playheadX) + 0.5, height);
     context.stroke();
 
+    if (hoverTime !== null) {
+      const hoverX = (Math.max(0, Math.min(hoverTime, safeDuration)) / safeDuration) * width;
+      context.strokeStyle = mutedColor;
+      context.globalAlpha = 0.5;
+      context.setLineDash([3, 3]);
+      context.beginPath();
+      context.moveTo(Math.round(hoverX) + 0.5, 0);
+      context.lineTo(Math.round(hoverX) + 0.5, height);
+      context.stroke();
+      context.setLineDash([]);
+    }
+
     context.fillStyle = mutedColor;
     context.globalAlpha = 1;
   }, [
@@ -148,16 +168,37 @@ export function PitchTrajectory({
     frequencyTicks,
     timeTicks,
     currentTime,
+    hoverTime,
     selectedId,
     safeDuration
   ]);
 
-  function seekFromEvent(event) {
-    if (!onSeek) return;
+  function timeFromPointerEvent(event) {
     const rect = event.currentTarget.getBoundingClientRect();
-    const ratio = Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width));
-    onSeek(ratio * safeDuration);
+    const ratio = rect.width > 0 ? Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width)) : 0;
+    return ratio * safeDuration;
   }
+
+  function handlePointerDown(event) {
+    const clickedTime = timeFromPointerEvent(event);
+    onSeek?.(clickedTime);
+    if (onSelect) {
+      const hit = findPitchSegmentAtTime(segments, clickedTime, safeDuration * 0.012);
+      if (hit) onSelect(hit.id);
+    }
+  }
+
+  function handlePointerMove(event) {
+    setHoverTime(timeFromPointerEvent(event));
+  }
+
+  const readoutText = hoverSegment
+    ? `${hoverSegment.pitch} · ${hoverSegment.frequency.toFixed(1)} Hz${
+        Number.isFinite(hoverSegment.cents) ? ` (${formatCents(hoverSegment.cents)} c)` : ""
+      }`
+    : hoverTime !== null
+      ? formatTimePrecise(hoverTime)
+      : "";
 
   return (
     <section className="pitch-panel" aria-label="Trayectoria de frecuencia fundamental">
@@ -167,6 +208,9 @@ export function PitchTrajectory({
           <span className="pitch-subtitle">Frecuencia fundamental por segmento</span>
         </div>
         <div className="pitch-head-actions">
+          {readoutText && (
+            <span className="pitch-readout mono" aria-live="off">{readoutText}</span>
+          )}
           <span className="pitch-range mono">
             {range.min.toFixed(0)}–{range.max.toFixed(0)} Hz
           </span>
@@ -189,12 +233,14 @@ export function PitchTrajectory({
           ))}
         </div>
 
-        <div className="pitch-canvas-wrap" style={{ height }}>
+        <div className="pitch-canvas-wrap" ref={wrapRef} style={{ height }}>
           <canvas
             ref={canvasRef}
             className="pitch-canvas"
             style={{ height }}
-            onPointerDown={seekFromEvent}
+            onPointerDown={handlePointerDown}
+            onPointerMove={handlePointerMove}
+            onPointerLeave={() => setHoverTime(null)}
             role="slider"
             tabIndex={0}
             aria-label="Trayectoria de frecuencia fundamental y posición temporal"

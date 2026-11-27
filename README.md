@@ -63,10 +63,10 @@ El flujo real de Sprint 3 funciona así:
 5. El editor aplica esas notas para proyectos reales y conserva las notas de
    demostración solo en proyectos demo.
 
-Las siguientes acciones siguen siendo locales o visuales:
-- La edición de notas se conserva en `localStorage`; no se persiste en el backend.
-- La comparación A/B alterna el estado visual; no aplica corrección al audio.
-- Exportar WAV descarga el audio original, sin corrección de afinación.
+Las siguientes acciones siguen conservando una capa local:
+- Las ediciones de notas sin aplicar en el editor se guardan en `localStorage`; para generar el audio corregido en el servidor se utiliza **Aplicar corrección**.
+- La comparación A/B alterna entre el audio original (A) y la versión corregida generada por el backend (B), cuando existe una versión procesada.
+- Exportar WAV descarga el audio corregido cuando está activa la vista B, o el audio original en la vista A.
 - La trayectoria F0 muestra una línea plana por nota porque la API entrega una
   frecuencia mediana por segmento, no una curva por frame. No se interpolan
   valores ausentes.

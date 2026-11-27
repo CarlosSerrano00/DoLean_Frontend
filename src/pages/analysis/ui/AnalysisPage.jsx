@@ -387,6 +387,7 @@ export function AnalysisPage() {
               selectedId={selectedId}
               emptyMessage={f0EmptyMessage}
               onSeek={playback.seek}
+              onSelect={setSelectedId}
             />
 
             <PianoRoll

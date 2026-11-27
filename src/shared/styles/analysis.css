@@ -299,6 +299,16 @@
   font-size: 8px;
 }
 
+.pitch-readout {
+  padding: 1px 6px;
+  border: 1px solid var(--border-soft);
+  border-radius: 999px;
+  background: var(--panel-inset);
+  color: var(--teal);
+  font-size: 8px;
+  white-space: nowrap;
+}
+
 .pitch-body {
   display: grid;
   grid-template-columns: var(--keyboard-w) minmax(0, 1fr);

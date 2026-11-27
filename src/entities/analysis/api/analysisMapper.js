@@ -124,11 +124,15 @@ export function mapNoteSegment(segment, { analysisId = "", rows, fallbackIndex =
     start,
     end,
     duration: end - start,
+    initialStart: start,
+    initialEnd: end,
     cents,
+    initialCents: cents,
     frequencyHz: frequency,
     confidence: confidenceValue,
     detectedMidi,
     corrected: false,
+    driftReduction: 0,
     drift: []
   };
 }

@@ -1,0 +1,51 @@
+import { API_BASE_URL } from "../../../shared/api/config.js";
+import { getErrorMessage } from "../../../shared/api/errorMessage.js";
+import { request } from "../../../shared/api/httpClient.js";
+
+const enc = (value) => encodeURIComponent(String(value));
+
+/** POST /audio-files/{id}/corrections → { correction_request_id, job_id, status, status_url } */
+export function requestCorrection(audioFileId, { analysisId, edits }, accessToken) {
+  if (!audioFileId) return Promise.reject(new Error("Selecciona un audio antes de corregir."));
+  if (!analysisId) return Promise.reject(new Error("Analiza el audio antes de solicitar la corrección."));
+  if (!Array.isArray(edits) || edits.length === 0) {
+    return Promise.reject(new Error("No hay notas con tono detectable para corregir."));
+  }
+  return request(`api/v1/audio-files/${enc(audioFileId)}/corrections`, {
+    method: "POST",
+    accessToken,
+    body: JSON.stringify({ analysis_id: analysisId, edits, output_format: "wav" })
+  });
+}
+
+/** GET /audio-files/{id}/versions → versiones corregidas, la más reciente primero. */
+export function listCorrectedVersions(audioFileId, accessToken, options = {}) {
+  return request(`api/v1/audio-files/${enc(audioFileId)}/versions?limit=20`, { accessToken, ...options });
+}
+
+/** GET /versions/{id} */
+export function getCorrectedVersion(versionId, accessToken, options = {}) {
+  return request(`api/v1/versions/${enc(versionId)}`, { accessToken, ...options });
+}
+
+/** GET /versions/{id}/download → File WAV */
+export async function downloadCorrectedVersion(version, accessToken, { signal } = {}) {
+  if (!API_BASE_URL) throw new Error("Configura VITE_API_BASE_URL antes de descargar audio.");
+  const url = new URL(`api/v1/versions/${enc(version.id)}/download`, `${API_BASE_URL}/`);
+  let response;
+  try {
+    response = await fetch(url, { headers: { Authorization: `Bearer ${accessToken}` }, signal });
+  } catch (error) {
+    if (error?.name === "AbortError") throw error;
+    throw new Error("No fue posible conectar con el backend para descargar la versión corregida.", { cause: error });
+  }
+  if (!response.ok) {
+    const type = response.headers.get("content-type") || "";
+    const payload = type.includes("application/json") ? await response.json() : await response.text();
+    const error = new Error(getErrorMessage(payload, response.status));
+    error.status = response.status;
+    throw error;
+  }
+  const blob = await response.blob();
+  return new File([blob], `corregido-${version.id}.wav`, { type: version.content_type || "audio/wav" });
+}

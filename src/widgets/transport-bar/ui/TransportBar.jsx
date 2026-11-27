@@ -111,11 +111,10 @@ export function TransportBar({
             className={abMode === "corregido" ? "selected" : ""}
             onClick={() => onAbChange("corregido")}
             aria-pressed={abMode === "corregido"}
-            title="Vista de corrección simulada: el audio no se procesa"
+            title="Escuchar la versión corregida por el backend"
           >
             B · Corregido
           </button>
-          <span className="ab-note">Simulado</span>
         </div>
         )}
 

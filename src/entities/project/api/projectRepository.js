@@ -17,6 +17,10 @@ export const projectRepository = {
     const response = await request(`${PROJECTS_PATH}?limit=100`, { accessToken });
     return response.items.map(mapProjectResponse);
   },
+  async get(accessToken, projectId) {
+    const project = await request(`${PROJECTS_PATH}/${encodeURIComponent(projectId)}`, { accessToken });
+    return mapProjectResponse(project);
+  },
   async create(accessToken, payload) {
     const project = await request(PROJECTS_PATH, {
       method: "POST",

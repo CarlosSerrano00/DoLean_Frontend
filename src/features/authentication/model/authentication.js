@@ -32,3 +32,25 @@ export function validateRegistration({ password, confirm, accepted }) {
 export function validateRegistrationName(name) {
   return name.trim() ? "" : "Introduce tu nombre.";
 }
+
+/** Reglas del backend: token de 32 a 512 caracteres y contraseña de 8 a 128. */
+export function validatePasswordReset({ token, password, confirm }) {
+  const cleanToken = String(token || "").trim();
+  if (cleanToken.length < 32 || cleanToken.length > 512) {
+    return "El enlace de recuperación no es válido. Solicita uno nuevo.";
+  }
+  if (password.length < 8) return "La contraseña debe tener al menos 8 caracteres.";
+  if (password.length > 128) return "La contraseña no puede superar los 128 caracteres.";
+  if (password !== confirm) return "Las contraseñas no coinciden.";
+  return "";
+}
+
+/** PUT /users/me/password: misma regla de longitud y distinta de la actual. */
+export function validatePasswordChange({ currentPassword, newPassword, confirm }) {
+  if (!currentPassword) return "Introduce tu contraseña actual.";
+  if (newPassword.length < 8) return "La nueva contraseña debe tener al menos 8 caracteres.";
+  if (newPassword.length > 128) return "La nueva contraseña no puede superar los 128 caracteres.";
+  if (newPassword === currentPassword) return "La nueva contraseña debe ser distinta de la actual.";
+  if (newPassword !== confirm) return "Las contraseñas no coinciden.";
+  return "";
+}

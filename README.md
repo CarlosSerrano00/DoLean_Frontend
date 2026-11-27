@@ -267,3 +267,26 @@ dolean-frontend/
 ├── vercel.json
 └── README.md
 ```
+
+## Integración completa con el backend desplegado
+
+Backend de producción: `https://dolean-api.onrender.com` (documentación en `/docs`).
+Configura `VITE_API_BASE_URL=https://dolean-api.onrender.com` (en `.env.local` o en las variables
+del hosting). El cliente elimina un `/api/v1` final para no duplicar el prefijo.
+
+| Endpoint | Dónde se usa |
+|---|---|
+| `GET /api/v1/health`, `GET /api/v1/ready` | Configuración → Estado del backend |
+| `POST /auth/register`, `/auth/login`, `/auth/refresh`, `/auth/logout` | Registro, inicio de sesión, renovación automática y cierre |
+| `POST /auth/forgot-password`, `/auth/reset-password` | `/forgot-password` y `/reset-password?token=…` |
+| `GET/PATCH /users/me`, `PUT /users/me/password` | Configuración → Perfil y Cambiar contraseña |
+| `GET/POST /projects`, `GET/PATCH/DELETE /projects/{id}` | Dashboard, Proyectos y apertura directa del editor |
+| `POST/GET /projects/{id}/audio-files` | Carga (con progreso) y lista de audios |
+| `GET/DELETE /audio-files/{id}`, `GET /audio-files/{id}/download` | Metadatos, borrado y reproducción del original |
+| `POST /audio-files/{id}/analyses`, `GET /jobs/{id}`, `GET /analyses/{id}`, `GET /analyses/{id}/notes` | Análisis con polling y notas reales |
+| `POST /audio-files/{id}/corrections`, `GET /jobs/{id}` | Editor → **Aplicar corrección** (polling del trabajo) |
+| `GET /audio-files/{id}/versions`, `GET /versions/{id}`, `GET /versions/{id}/download` | Selector de versiones, comparación **A/B real** y exportación del WAV corregido |
+
+La corrección envía las notas que editaste en el piano-roll (`target_midi` = nota mostrada);
+si no editaste ninguna, lleva todas las notas detectadas a su semitono más cercano.
+En el plan gratuito del backend el análisis y la corrección pueden tardar unos minutos.

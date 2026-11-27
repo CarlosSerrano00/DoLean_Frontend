@@ -70,6 +70,19 @@ export function listProjectAudio(projectId, accessToken, options = {}) {
   });
 }
 
+/** GET /audio-files/{id}: metadatos actuales del audio. */
+export function getAudioFile(audioFileId, accessToken, options = {}) {
+  return request(`api/v1/audio-files/${encodeURIComponent(audioFileId)}`, { accessToken, ...options });
+}
+
+/** DELETE /audio-files/{id}: borra el original y su versión normalizada. */
+export function deleteAudioFile(audioFileId, accessToken) {
+  return request(`api/v1/audio-files/${encodeURIComponent(audioFileId)}`, {
+    method: "DELETE",
+    accessToken
+  });
+}
+
 export async function downloadProjectAudio(
   audioFile,
   accessToken,

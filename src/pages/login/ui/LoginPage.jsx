@@ -90,13 +90,9 @@ export function LoginPage() {
 
         <div className="form-meta">
           <span className="secure-note">Autenticación segura con el backend</span>
-          <button
-            type="button"
-            className="text-button"
-            onClick={() => setError("La recuperación de contraseña se habilitará en una siguiente etapa.")}
-          >
+          <NavLink className="text-button" to="/forgot-password">
             ¿Olvidaste tu contraseña?
-          </button>
+          </NavLink>
         </div>
 
         {location.state?.message && <div className="settings-note" role="status">{location.state.message}</div>}

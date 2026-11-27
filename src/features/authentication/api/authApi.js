@@ -29,3 +29,17 @@ export function logoutAccount(refreshToken) {
     body: JSON.stringify({ refresh_token: refreshToken })
   });
 }
+
+export function requestPasswordReset(email) {
+  return request(`${AUTH_PATH}/forgot-password`, {
+    method: "POST",
+    body: JSON.stringify({ email: email.trim().toLowerCase() })
+  });
+}
+
+export function resetPassword({ token, newPassword }) {
+  return request(`${AUTH_PATH}/reset-password`, {
+    method: "POST",
+    body: JSON.stringify({ token: token.trim(), new_password: newPassword })
+  });
+}

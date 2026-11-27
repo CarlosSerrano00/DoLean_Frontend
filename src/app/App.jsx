@@ -3,6 +3,8 @@ import RequireAuth from "./routes/RequireAuth";
 import { AppStateProvider } from "./providers/AppStateProvider";
 import { LoginPage } from "../pages/login";
 import { RegisterPage } from "../pages/register";
+import { ForgotPasswordPage } from "../pages/forgot-password";
+import { ResetPasswordPage } from "../pages/reset-password";
 import { DashboardPage } from "../pages/dashboard";
 import { ProjectsPage } from "../pages/projects";
 import { EditorPage } from "../pages/editor";
@@ -17,6 +19,8 @@ export default function App() {
         <Route path="/" element={<Navigate to="/login" replace />} />
         <Route path="/login" element={<LoginPage />} />
         <Route path="/register" element={<RegisterPage />} />
+        <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+        <Route path="/reset-password" element={<ResetPasswordPage />} />
         <Route element={<RequireAuth />}>
           <Route path="/app" element={<AppShell />}>
             <Route index element={<DashboardPage />} />

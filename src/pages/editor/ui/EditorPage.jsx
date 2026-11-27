@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { Activity, AlertTriangle, CheckCircle2, Music2, RefreshCw, X } from "lucide-react";
+import { Activity, AlertTriangle, CheckCircle2, Music2, RefreshCw, Trash2, Wand2, X } from "lucide-react";
 import { ANALYSIS_STATUS, analysisRepository, isAnalysisError } from "../../../entities/analysis";
-import { seedProjects, useProjects } from "../../../entities/project";
+import { projectRepository, seedProjects, useProjects } from "../../../entities/project";
 import { useSession } from "../../../entities/user";
 import {
   TIMELINE_SECONDS,
@@ -16,8 +16,11 @@ import {
   splitNoteAt
 } from "../../../entities/note";
 import { useAnalysis } from "../../../features/analyze-audio";
+import { CORRECTION_STATUS, buildCorrectionEdits, useCorrection } from "../../../features/correct-audio";
 import {
+  deleteAudioFile,
   downloadProjectAudio,
+  getAudioFile,
   listProjectAudio,
   uploadProjectAudio,
   useAudioImport
@@ -99,6 +102,12 @@ export function EditorPage() {
     audioFileId: isDemoProject ? null : (selectedAudioId || null),
     accessToken: session?.accessToken
   });
+  const correction = useCorrection({
+    audioFileId: isDemoProject ? null : (selectedAudioId || null),
+    accessToken: session?.accessToken
+  });
+  const showCorrected = abMode === "corregido" && Boolean(correction.correctedAsset);
+  const pendingSeekRef = useRef(null);
 
   notesRef.current = notes;
   historyRef.current = history;
@@ -114,14 +123,30 @@ export function EditorPage() {
   }, [isDemoProject, audioAsset?.duration, analysisDuration]);
 
   const visiblePeaks = useMemo(() => {
+    if (showCorrected && correction.correctedAsset?.peaks) return correction.correctedAsset.peaks;
     if (!audioAsset?.peaks) return null;
     if (!isDemoProject) return audioAsset.peaks;
     return slicePeaks(audioAsset.peaks, timelineDuration / audioAsset.duration);
-  }, [audioAsset, isDemoProject, timelineDuration]);
+  }, [audioAsset, isDemoProject, timelineDuration, showCorrected, correction.correctedAsset]);
 
-  const playback = usePlayback({ duration: timelineDuration, audioUrl: audioAsset?.url });
+  const playback = usePlayback({
+    duration: timelineDuration,
+    audioUrl: showCorrected ? correction.correctedAsset.url : audioAsset?.url
+  });
   const selectedNote = notes.find((note) => note.id === selectedId) || null;
   const { toast, showToast, dismissToast } = useToast();
+
+  useEffect(() => {
+    if (isDemoProject || !session?.accessToken || projects.some((item) => item.id === projectId)) return undefined;
+    let active = true;
+    projectRepository.get(session.accessToken, projectId)
+      .then((remote) => {
+        if (active) setProjects((current) => current.some((item) => item.id === remote.id) ? current : [...current, remote]);
+      })
+      .catch(() => {});
+    return () => { active = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [projectId, session?.accessToken, isDemoProject]);
 
   async function loadExistingAudio(audioFile) {
     if (!audioFile || remoteAudioLoading || uploading) return;
@@ -131,7 +156,10 @@ export function EditorPage() {
     const requestedProjectId = projectId;
     setRemoteAudioLoading(true);
     try {
-      const file = await downloadProjectAudio(audioFile, session.accessToken, {
+      const freshMetadata = await getAudioFile(audioFile.id, session.accessToken, {
+        signal: controller.signal
+      });
+      const file = await downloadProjectAudio(freshMetadata, session.accessToken, {
         signal: controller.signal
       });
       const decoded = await audioImport.importFile(file);
@@ -315,7 +343,7 @@ export function EditorPage() {
 
   const handleCorrect = useCallback((noteId) => {
     applyChange((current) => correctNote(current, noteId));
-    showToast("La nota se muestra a 0 cents. La corrección del audio es simulada.", {
+    showToast("Nota marcada para corrección. Usa «Aplicar corrección» para generar el audio corregido en el backend.", {
       title: "Afinación centrada",
       tone: "info"
     });
@@ -374,17 +402,97 @@ export function EditorPage() {
     }
   }
 
-  function handleAbChange(mode) {
+  async function handleAbChange(mode) {
+    if (mode === abMode) return;
+    pendingSeekRef.current = playback.currentTime;
+    if (mode === "corregido" && !correction.correctedAsset) {
+      if (correction.versions.length === 0) {
+        pendingSeekRef.current = null;
+        showToast("Todavía no hay una versión corregida de este audio. Usa «Aplicar corrección» primero.", {
+          title: "Sin versión corregida",
+          tone: "warning"
+        });
+        return;
+      }
+      const loaded = await correction.loadVersion(correction.versions[0]);
+      if (!loaded) {
+        pendingSeekRef.current = null;
+        return;
+      }
+    }
     setAbMode(mode);
     showToast(
       mode === "corregido"
-        ? "Vista B activa. La corrección de afinación es visual y no procesa el audio."
-        : "Vista A activa. Se reproduce la referencia original.",
-      { title: mode === "corregido" ? "Comparación B · simulada" : "Referencia original", tone: "info" }
+        ? "Reproduciendo la versión corregida generada por el backend."
+        : "Reproduciendo el audio original.",
+      { title: mode === "corregido" ? "B · Corregido" : "A · Original", tone: "info" }
     );
   }
 
+  useEffect(() => {
+    if (pendingSeekRef.current === null) return;
+    const time = pendingSeekRef.current;
+    pendingSeekRef.current = null;
+    window.setTimeout(() => playback.seek(time), 0);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [showCorrected]);
+
+  useEffect(() => {
+    if (abMode === "corregido" && !correction.correctedAsset && !correction.isBusy) setAbMode("original");
+  }, [abMode, correction.correctedAsset, correction.isBusy]);
+
+  async function handleApplyCorrection() {
+    if (!selectedAudioId || !analysis.analysisId || analysis.status !== ANALYSIS_STATUS.COMPLETED) {
+      showToast("Analiza el audio antes de corregir la afinación.", { title: "Falta el análisis", tone: "warning" });
+      return;
+    }
+    const { edits, mode, truncated } = buildCorrectionEdits(notesRef.current);
+    if (edits.length === 0) {
+      showToast("No hay notas del análisis con tono detectable para corregir.", { title: "Sin notas", tone: "warning" });
+      return;
+    }
+    showToast(
+      `${edits.length} nota(s) ${mode === "edited" ? "editadas" : "llevadas a su semitono más cercano"}${truncated ? " (máximo 64 por solicitud)" : ""}. El servidor puede tardar unos minutos.`,
+      { title: "Corrección solicitada", tone: "info", duration: 5000 }
+    );
+    const asset = await correction.apply({ analysisId: analysis.analysisId, edits });
+    if (asset) {
+      pendingSeekRef.current = playback.currentTime;
+      setAbMode("corregido");
+      showToast("La versión corregida está lista. Alterna A/B para comparar.", { title: "Corrección completada", tone: "success" });
+    }
+  }
+
+  async function handleDeleteAudio() {
+    const target = audioFiles.find((item) => item.id === selectedAudioId);
+    if (!target || !session?.accessToken) return;
+    if (!window.confirm(`¿Eliminar «${target.original_filename}» y sus versiones del backend? Esta acción no se puede deshacer.`)) return;
+    try {
+      await deleteAudioFile(target.id, session.accessToken);
+      const remaining = audioFiles.filter((item) => item.id !== target.id);
+      setAudioFiles(remaining);
+      analysisRepository.clear(target.id);
+      if (audioLibrary.get(projectId)?.remoteId === target.id) audioLibrary.remove(projectId);
+      setAudioAsset(null);
+      setSelectedAudioId("");
+      setAbMode("original");
+      setProjects((current) => current.map((item) => item.id === projectId
+        ? { ...item, files: remaining.length, source: remaining[0]?.original_filename || "Sin archivo" }
+        : item));
+      showToast("El audio se eliminó del backend.", { title: "Audio eliminado", tone: "success" });
+      if (remaining[0]) loadExistingAudio(remaining[0]);
+    } catch (error) {
+      showToast(error.message || "No se pudo eliminar el audio.", { title: "Error al eliminar", tone: "error" });
+    }
+  }
+
   function handleExport() {
+    if (showCorrected && correction.correctedAsset?.file) {
+      const safeName = project.name.replace(/[^\w-]+/g, "_").replace(/^_+|_+$/g, "") || "dolean";
+      downloadBlob(correction.correctedAsset.file, `${safeName}-corregido.wav`);
+      showToast("Se descargó la versión corregida generada por el backend.", { title: "WAV corregido exportado", tone: "success" });
+      return;
+    }
     if (!audioAsset?.audioBuffer) {
       showToast("Importa o graba un audio real para exportar un WAV. La forma de onda de demostración no contiene audio.", {
         title: "Sin audio para exportar",
@@ -400,7 +508,7 @@ export function EditorPage() {
         const wav = audioBufferToWav(audioAsset.audioBuffer);
         const safeName = project.name.replace(/[^\w-]+/g, "_").replace(/^_+|_+$/g, "") || "dolean";
         downloadBlob(wav, `${safeName}.wav`);
-        showToast("Se exportó el audio original en WAV. La corrección de afinación todavía no se aplica a la señal.", {
+        showToast("Se exportó el audio original (A). Cambia a B para exportar la versión corregida.", {
           title: "WAV exportado",
           tone: "info",
           duration: 4600
@@ -744,6 +852,16 @@ export function EditorPage() {
                       <option key={file.id} value={file.id}>{file.original_filename}</option>
                     ))}
                   </select>
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    onClick={handleDeleteAudio}
+                    disabled={!selectedAudioId || remoteAudioLoading || uploading || correction.isBusy}
+                    title="Eliminar este audio del backend"
+                    aria-label="Eliminar audio seleccionado"
+                  >
+                    <Trash2 size={13} />
+                  </button>
                 </label>
               )}
 
@@ -783,7 +901,63 @@ export function EditorPage() {
                   >
                     Ver análisis
                   </button>
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    onClick={handleApplyCorrection}
+                    disabled={!selectedAudioId || analysis.status !== ANALYSIS_STATUS.COMPLETED || correction.isBusy || analysis.isBusy}
+                    title="Genera en el backend una versión con la afinación corregida"
+                  >
+                    {correction.isBusy ? <RefreshCw size={13} className="analysis-spin" /> : <Wand2 size={13} />}
+                    {correction.isBusy ? "Corrigiendo…" : "Aplicar corrección"}
+                  </button>
+                  {correction.isBusy && (
+                    <button type="button" className="btn btn-ghost btn-sm" onClick={correction.cancel}>
+                      <X size={13} /> Detener
+                    </button>
+                  )}
                 </div>
+              </div>
+            )}
+
+            {!isDemoProject && selectedAudioId && (correction.status !== CORRECTION_STATUS.IDLE || correction.versions.length > 0) && (
+              <div className={`editor-analysis-bar correction-bar status-${correction.status}`} aria-live="polite">
+                <span className="editor-analysis-icon"><Wand2 size={13} /></span>
+                <div className="editor-analysis-copy">
+                  <strong>
+                    {correction.status === CORRECTION_STATUS.REQUESTING && "Solicitando corrección…"}
+                    {correction.status === CORRECTION_STATUS.PROCESSING && `Corrigiendo en el backend… (consulta ${correction.pollCount})`}
+                    {correction.status === CORRECTION_STATUS.LOADING && "Descargando versión corregida…"}
+                    {correction.status === CORRECTION_STATUS.READY && "Versión corregida lista"}
+                    {correction.status === CORRECTION_STATUS.ERROR && "Error en la corrección"}
+                    {correction.status === CORRECTION_STATUS.IDLE && `${correction.versions.length} versión(es) corregida(s) disponibles`}
+                  </strong>
+                  <span>
+                    {correction.status === CORRECTION_STATUS.ERROR
+                      ? correction.error
+                      : correction.activeVersion
+                        ? `Versión ${String(correction.activeVersion.id).slice(0, 8)} · ${Math.round((correction.activeVersion.size_bytes || 0) / 1024)} KB · usa A/B para comparar.`
+                        : "Selecciona B en el transporte para escuchar la versión corregida."}
+                  </span>
+                </div>
+                {correction.versions.length > 0 && (
+                  <label className="existing-audio-select">
+                    <span className="sr-only">Versión corregida</span>
+                    <select
+                      value={correction.activeVersion?.id || ""}
+                      onChange={(event) => event.target.value && correction.loadVersion(event.target.value)}
+                      disabled={correction.isBusy}
+                      aria-label="Seleccionar versión corregida"
+                    >
+                      <option value="">Elegir versión…</option>
+                      {correction.versions.map((version) => (
+                        <option key={version.id} value={version.id}>
+                          {new Date(version.created_at).toLocaleString()}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
               </div>
             )}
 

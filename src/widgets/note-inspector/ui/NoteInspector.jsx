@@ -333,7 +333,7 @@ export function NoteInspector({
         >
           <Crosshair size={14} /> Centrar afinación
         </button>
-        <span className="simulation-note">Corrección simulada · no procesa el audio</span>
+        <span className="simulation-note">Marca la nota; «Aplicar corrección» genera el audio corregido</span>
         <div className="inspector-action-row">
           <button type="button" className="btn btn-ghost" onClick={() => onSplit(note.id)}>
             <Scissors size={14} /> Dividir

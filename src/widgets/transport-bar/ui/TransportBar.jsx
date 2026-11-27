@@ -26,7 +26,10 @@ export function TransportBar({
   onSeek,
   onAbChange,
   onVolume,
-  onExport
+  onExport,
+  showAb = true,
+  showExport = true,
+  fragmentLabel = "Fragmento de edición"
 }) {
   const VolumeIcon = volume === 0 ? VolumeX : volume < 0.5 ? Volume1 : Volume2;
 
@@ -89,9 +92,10 @@ export function TransportBar({
         <div className="transport-readout">
           <strong className="mono">{formatTime(currentTime)}</strong>
           <span className="mono">/ {formatTime(duration)}</span>
-          <span className="transport-fragment">Fragmento de edición</span>
+          <span className="transport-fragment">{fragmentLabel}</span>
         </div>
 
+        {showAb && (
         <div className="ab-switch" role="group" aria-label="Comparación A/B">
           <button
             type="button"
@@ -113,8 +117,9 @@ export function TransportBar({
           </button>
           <span className="ab-note">Simulado</span>
         </div>
+        )}
 
-        <div className="volume-control">
+        <div className={`volume-control ${showExport ? "" : "push-end"}`}>
           <VolumeIcon size={15} aria-hidden="true" />
           <input
             type="range"
@@ -127,16 +132,18 @@ export function TransportBar({
           />
         </div>
 
-        <button
-          type="button"
-          className="btn btn-primary btn-sm export-button"
-          onClick={onExport}
-          disabled={exporting}
-          title="Exporta el audio original cargado, sin corrección de afinación"
-        >
-          {exporting ? <Spinner label="Exportando" /> : <Download size={14} />}
-          Exportar WAV
-        </button>
+        {showExport && (
+          <button
+            type="button"
+            className="btn btn-primary btn-sm export-button"
+            onClick={onExport}
+            disabled={exporting}
+            title="Exporta el audio original cargado, sin corrección de afinación"
+          >
+            {exporting ? <Spinner label="Exportando" /> : <Download size={14} />}
+            Exportar WAV
+          </button>
+        )}
       </div>
     </footer>
   );

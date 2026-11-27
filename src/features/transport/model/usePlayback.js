@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { clamp } from "../../../shared/lib/format";
+import { advancePlaybackTime } from "./playbackTime.js";
 
 export function usePlayback({ duration, audioUrl }) {
   const [currentTime, setCurrentTime] = useState(0);
@@ -120,9 +121,18 @@ export function usePlayback({ duration, audioUrl }) {
       });
     }
 
-    const tick = () => {
+    let previousFrameTime = null;
+    const tick = (frameTime) => {
       const liveAudio = audioRef.current;
-      const nextTime = liveAudio ? liveAudio.currentTime : timeRef.current + delta;
+      const nextTime = liveAudio
+        ? liveAudio.currentTime
+        : advancePlaybackTime(
+          timeRef.current,
+          frameTime,
+          previousFrameTime,
+          durationRef.current
+        );
+      previousFrameTime = frameTime;
 
       if (nextTime >= durationRef.current) {
         setCurrentTime(durationRef.current);

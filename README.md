@@ -41,21 +41,116 @@ El backend requiere contraseñas de 8 a 128 caracteres para el registro. El nomb
 - Editor de audio con forma de onda del audio importado y piano-roll interactivo
 - Selección y ajuste visual de notas
 - División visual de notas
-- Reproductor de demostración y comparación A/B
-- Vista de análisis con datos ilustrativos
+- Reproductor de audio real y comparación A/B visual
+- Análisis de afinación real desde el backend, con polling del trabajo
+- Visualización de forma de onda, trayectoria F0 por segmento, piano-roll y detalle por nota
 - Configuración de perfil local
 
 ## Importante: alcance de esta versión
 
-Este repositorio contiene el frontend. La autenticación, los proyectos y la carga/descarga de audio se integran con el backend. Aunque el backend expone los endpoints de análisis DSP, la vista de análisis y la visualización/edición de notas del frontend aún utilizan datos de demostración.
+Este repositorio contiene el frontend. La autenticación, los proyectos, la
+carga/descarga de audio y el análisis DSP se integran con el backend.
 
-Las siguientes acciones siguen siendo demostrativas o locales:
-- Las notas del editor y el análisis mostrado en pantalla utilizan datos de ejemplo.
+El flujo real de Sprint 3 funciona así:
+
+1. El usuario selecciona un audio del proyecto en la vista de análisis.
+2. Pulsa **Analizar audio**; el frontend llama a
+   `POST /api/v1/audio-files/{audio_file_id}/analyses`.
+3. El frontend guarda `analysis_id` y `job_id` en `localStorage`, asociados al
+   `audio_file_id`, y consulta `GET /api/v1/jobs/{job_id}` hasta que termina.
+4. Al completarse, consulta `GET /api/v1/analyses/{analysis_id}` y mapea las
+   notas reales del backend.
+5. El editor aplica esas notas para proyectos reales y conserva las notas de
+   demostración solo en proyectos demo.
+
+Las siguientes acciones siguen siendo locales o visuales:
+- La edición de notas se conserva en `localStorage`; no se persiste en el backend.
 - La comparación A/B alterna el estado visual; no aplica corrección al audio.
-- Guardar conserva las notas y ajustes de interfaz localmente.
 - Exportar WAV descarga el audio original, sin corrección de afinación.
+- La trayectoria F0 muestra una línea plana por nota porque la API entrega una
+  frecuencia mediana por segmento, no una curva por frame. No se interpolan
+  valores ausentes.
+
+La forma de onda se calcula localmente a partir del audio descargado del backend.
+El análisis no inventa notas cuando la respuesta está vacía o es inválida: la
+interfaz muestra estados de vacío, error, conflicto, tiempo de espera o datos no
+válidos.
 
 La importación admite WAV y MP3 de hasta 50 MB y 3 minutos. Los archivos se cargan al backend con progreso visible, y las tomas de micrófono se convierten a WAV antes de la carga. La reproducción usa el audio real y comunica errores de archivos no disponibles o no reproducibles.
+
+## Análisis real (Sprint 3)
+
+### Endpoints utilizados
+
+- `POST /api/v1/audio-files/{audio_file_id}/analyses`
+- `GET /api/v1/jobs/{job_id}`
+- `GET /api/v1/analyses/{analysis_id}`
+- `GET /api/v1/analyses/{analysis_id}/notes` (contrato disponible; la vista
+  principal usa las notas incluidas en la respuesta del análisis)
+- `GET /api/v1/projects/{project_id}/audio-files`
+- `GET /api/v1/audio-files/{audio_file_id}/download`
+
+### Mapeo de datos
+
+Cada nota del backend (`NoteSegmentResponse`) se transforma en el modelo de nota
+del frontend:
+
+| Backend | Frontend | Uso |
+| --- | --- | --- |
+| `id` | `id` | Selección y clave de React |
+| `segment_index` | `segmentIndex` | Orden estable |
+| `start_time` | `start`, `end` | Posición y duración en el piano roll |
+| `end_time` | `end`, `duration` | Fin y duración |
+| `detected_midi` | `detectedMidi` | Referencia de altura |
+| `note_name` | `pitch`, `row` | Nombre y fila del piano roll |
+| `frequency_hz` | `frequencyHz` | F0 por segmento y detalle |
+| `deviation_cents` | `cents` | Desviación mostrada |
+| `confidence` | `confidence` | Confianza mostrada |
+
+Las respuestas se validan antes de renderizarse. Las notas sin altura o sin
+tiempos válidos se omiten y se informa el número de notas descartadas. Un
+análisis `completed` con `notes: []` se trata como un resultado válido sin notas
+(silencio, percusión o material no vocal).
+
+### Estados cubiertos
+
+- Sin audio en el proyecto.
+- Audio cargando o forma de onda no disponible.
+- Sin análisis iniciado.
+- Análisis en cola/procesando con polling y reintentos de red.
+- Análisis completado con notas.
+- Análisis completado sin notas.
+- Respuesta inválida o notas incompletas.
+- Error del backend, pérdida de sesión y tiempo de espera (5 minutos).
+- `409` con referencia local recuperable.
+- `409` sin referencia local: estado de conflicto explícito.
+- Proyecto o análisis eliminado (`404`).
+
+### Persistencia local
+
+- `dolean_analysis_reference_{audio_file_id}` guarda `analysisId`, `jobId`,
+  `status` y `updatedAt`.
+- Los análisis se recuperan al volver a abrir la vista del mismo audio en el mismo
+  navegador.
+- Las notas editadas se guardan por proyecto junto con el `analysis_id` de origen.
+  Si el análisis sigue siendo el mismo, se restauran los cambios locales; si
+  cambia, se aplican las notas nuevas.
+- Los cambios locales sin guardar no se sobrescriben silenciosamente cuando
+  termina un análisis nuevo; se muestra un aviso.
+
+### Limitaciones y requisitos pendientes del backend
+
+La recuperación entre dispositivos y la curva F0 por frame requieren cambios de
+backend. Están documentados por separado en
+[`docs/sprint-3-backend-requirements.md`](docs/sprint-3-backend-requirements.md):
+
+- **G1**: `GET /api/v1/audio-files/{audio_file_id}/analyses` para listar análisis
+  por audio y resolver conflictos/recuperar trabajos.
+- **G2**: `GET /api/v1/analyses/{analysis_id}/pitch-track` para obtener F0 por
+  frame con huecos explícitos.
+
+Mientras no existan, el frontend usa `localStorage` y dibuja F0 por segmento sin
+interpolar.
 
 ## Arquitectura frontend
 
@@ -66,8 +161,8 @@ src/
 ├── app/         # composición, rutas, proveedores y estilos globales
 ├── pages/       # pantallas asociadas a rutas
 ├── widgets/     # bloques de interfaz reutilizables, como navegación y layouts
-├── features/    # acciones de usuario y reglas de aplicación
-├── entities/    # modelos y estado de usuario, proyectos y notas
+├── features/    # acciones de usuario: audio, análisis, transporte y autenticación
+├── entities/    # modelos de usuario, proyectos, notas y análisis
 └── shared/      # UI genérica, almacenamiento local y cliente HTTP
 ```
 
@@ -75,9 +170,19 @@ Las dependencias entre capas apuntan hacia abajo; los imports entre slices usan 
 
 La lógica de edición de notas y autenticación se mantiene separada de las pantallas. Los repositorios de sesión y proyectos aíslan el almacenamiento; el cliente HTTP lee `VITE_API_BASE_URL`. El flujo de autenticación usa los endpoints `/api/v1/auth/register`, `/login`, `/refresh` y `/logout`.
 
-El repositorio de proyectos consume el CRUD autenticado de `/api/v1/projects`. La carga, listado y descarga de audio usan `/api/v1/projects/{project_id}/audio-files` y `/api/v1/audio-files/{audio_file_id}/download`. El frontend requiere una sesión válida y que el backend esté activo y acepte CORS desde el origen configurado.
+El repositorio de proyectos consume el CRUD autenticado de `/api/v1/projects`. La carga, listado y descarga de audio usan `/api/v1/projects/{project_id}/audio-files` y `/api/v1/audio-files/{audio_file_id}/download`. La entidad `analysis` encapsula el cliente HTTP, el mapeo/validación de respuestas, el repositorio de referencias locales y las utilidades de la trayectoria F0. La feature `analyze-audio` contiene el hook de polling y manejo de estados. El frontend requiere una sesión válida y que el backend esté activo y acepte CORS desde el origen configurado.
 
-Las reglas de autenticación, el mapeo de proyectos, las respuestas de error y la validación básica de audio tienen pruebas ejecutables con `npm test`.
+Las reglas de autenticación, el mapeo de proyectos y notas, la normalización de análisis, las referencias locales, la trayectoria F0, las respuestas de error y la validación básica de audio tienen pruebas ejecutables con `npm test`. La compilación de producción se valida con `npm run build`.
+
+## Pruebas y compilación
+
+```bash
+npm test
+npm run build
+```
+
+`npm test` ejecuta las pruebas con `node --test`. `npm run build` valida la
+compilación de Vite y genera `dist/`.
 
 ## Compilar para despliegue
 
@@ -117,14 +222,19 @@ dolean-frontend/
 │   ├── app/
 │   │   ├── App.jsx
 │   │   ├── providers/
-│   │   └── routes/
+│   │   ├── routes/
+│   │   └── styles.css
 │   ├── entities/
+│   │   ├── analysis/
 │   │   ├── note/
 │   │   ├── project/
 │   │   └── user/
 │   ├── features/
+│   │   ├── analyze-audio/
 │   │   ├── authentication/
-│   │   └── create-project/
+│   │   ├── create-project/
+│   │   ├── import-audio/
+│   │   └── transport/
 │   ├── pages/
 │   │   ├── analysis/
 │   │   ├── dashboard/
@@ -136,12 +246,20 @@ dolean-frontend/
 │   ├── shared/
 │   │   ├── api/
 │   │   ├── lib/
+│   │   ├── styles/
 │   │   └── ui/
 │   ├── widgets/
 │   │   ├── app-shell/
-│   │   └── auth-layout/
+│   │   ├── auth-layout/
+│   │   ├── note-inspector/
+│   │   ├── piano-roll/
+│   │   ├── pitch-trajectory/
+│   │   ├── transport-bar/
+│   │   └── waveform-timeline/
 │   ├── main.jsx
 │   └── app/styles.css
+├── docs/
+│   └── sprint-3-backend-requirements.md
 ├── index.html
 ├── .env.example
 ├── package.json

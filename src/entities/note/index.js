@@ -12,6 +12,8 @@ export {
 } from "./model/noteOperations";
 export {
   createPitchRange,
+  frequencyToMidi,
+  frequencyToPitch,
   isBlackKey,
   midiToFrequency,
   midiToPitch,

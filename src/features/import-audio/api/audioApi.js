@@ -1,6 +1,10 @@
-import { API_BASE_URL } from "../../../shared/api/config";
-import { getErrorMessage } from "../../../shared/api/errorMessage";
-import { request } from "../../../shared/api/httpClient";
+import { API_BASE_URL } from "../../../shared/api/config.js";
+import { getErrorMessage } from "../../../shared/api/errorMessage.js";
+import {
+  DEFAULT_REQUEST_TIMEOUT_MS,
+  RequestTimeoutError,
+  request
+} from "../../../shared/api/httpClient.js";
 
 const PROJECTS_PATH = "api/v1/projects";
 
@@ -59,43 +63,76 @@ export function uploadProjectAudio(projectId, file, accessToken, onProgress = ()
   });
 }
 
-export function listProjectAudio(projectId, accessToken) {
+export function listProjectAudio(projectId, accessToken, options = {}) {
   return request(`${PROJECTS_PATH}/${encodeURIComponent(projectId)}/audio-files?limit=100`, {
-    accessToken
+    accessToken,
+    ...options
   });
 }
 
-export async function downloadProjectAudio(audioFile, accessToken) {
+export async function downloadProjectAudio(
+  audioFile,
+  accessToken,
+  { signal, timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS } = {}
+) {
   if (!API_BASE_URL) {
     throw new Error("Configura VITE_API_BASE_URL antes de descargar audio del backend.");
   }
   if (!accessToken) {
     throw new Error("La sesión expiró. Inicia sesión nuevamente para descargar audio.");
   }
+  if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
+    throw new RangeError("timeoutMs debe ser un número positivo.");
+  }
 
   const baseUrl = API_BASE_URL.endsWith("/") ? API_BASE_URL : `${API_BASE_URL}/`;
   const url = new URL(`api/v1/audio-files/${encodeURIComponent(audioFile.id)}/download`, baseUrl);
+  const controller = new AbortController();
+  let timedOut = false;
+  const abortFromCaller = () => controller.abort();
+  if (signal?.aborted) {
+    controller.abort();
+  } else {
+    signal?.addEventListener("abort", abortFromCaller, { once: true });
+  }
+  const timeoutId = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeoutMs);
+
   let response;
   try {
     response = await fetch(url, {
-      headers: { Authorization: `Bearer ${accessToken}` }
+      headers: { Authorization: `Bearer ${accessToken}` },
+      signal: controller.signal
+    });
+
+    if (!response.ok) {
+      const contentType = response.headers.get("content-type") || "";
+      const payload = contentType.includes("application/json")
+        ? await response.json()
+        : await response.text();
+      const error = new Error(getErrorMessage(payload, response.status));
+      error.status = response.status;
+      throw error;
+    }
+
+    const blob = await response.blob();
+    return new File([blob], audioFile.original_filename, {
+      type: audioFile.content_type || blob.type || "application/octet-stream"
     });
   } catch (error) {
-    throw new Error("No fue posible conectar con el backend para descargar el audio.", {
-      cause: error
-    });
+    if (timedOut) throw new RequestTimeoutError(timeoutMs);
+    if (signal?.aborted || error?.name === "AbortError") throw error;
+    if (Number.isInteger(error?.status)) throw error;
+    if (!response) {
+      throw new Error("No fue posible conectar con el backend para descargar el audio.", {
+        cause: error
+      });
+    }
+    throw new Error("No fue posible leer el audio descargado.", { cause: error });
+  } finally {
+    clearTimeout(timeoutId);
+    signal?.removeEventListener("abort", abortFromCaller);
   }
-
-  if (!response.ok) {
-    const contentType = response.headers.get("content-type") || "";
-    const payload = contentType.includes("application/json")
-      ? await response.json()
-      : await response.text();
-    throw new Error(getErrorMessage(payload, response.status));
-  }
-
-  const blob = await response.blob();
-  return new File([blob], audioFile.original_filename, {
-    type: audioFile.content_type || blob.type || "application/octet-stream"
-  });
 }

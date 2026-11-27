@@ -670,7 +670,7 @@
 .roll-body {
   position: relative;
   display: flex;
-  min-height: calc(var(--row-h) * 18);
+  min-height: calc(var(--row-h) * var(--rows, 18));
 }
 
 .piano-keys {
@@ -728,7 +728,7 @@
   position: relative;
   flex: 1;
   min-width: 0;
-  height: calc(var(--row-h) * 18);
+  height: calc(var(--row-h) * var(--rows, 18));
   overflow: hidden;
   background: #171d26;
   cursor: crosshair;
@@ -982,7 +982,8 @@
   color: var(--amber);
 }
 
-.selected-note-card > div span.is-near {
+.selected-note-card > div span.is-near,
+.selected-note-card > div span.is-neutral {
   color: var(--muted);
 }
 
@@ -1005,6 +1006,10 @@
 
 .cents-value.is-warning {
   color: var(--amber);
+}
+
+.cents-value.is-neutral {
+  color: var(--muted);
 }
 
 .inspector-summary {

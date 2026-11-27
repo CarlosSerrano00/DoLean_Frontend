@@ -12,10 +12,14 @@ export function WaveformTimeline({
   hasAudio,
   importing,
   error,
+  demoFallback = true,
+  emptyLabel = "Sin datos de forma de onda disponibles.",
+  showImport = true,
   onSeek,
   onImport
 }) {
-  const bars = peaks?.length ? peaks : buildDemoPeaks(220);
+  const hasPeaks = Boolean(peaks?.length);
+  const bars = hasPeaks ? peaks : demoFallback ? buildDemoPeaks(220) : [];
   const percent = duration ? (currentTime / duration) * 100 : 0;
 
   function seekFromEvent(event) {
@@ -30,24 +34,28 @@ export function WaveformTimeline({
         <div className="waveform-heading">
           <span className="waveform-title"><Waves size={14} /> Forma de onda</span>
           <span className={`waveform-file ${hasAudio ? "has-audio" : ""}`}>
-            {fileName || "Demostración · voz monofónica"}
+            {fileName || (demoFallback ? "Demostración · voz monofónica" : "Audio del proyecto")}
           </span>
         </div>
         <div className="waveform-head-actions">
-          <span className={`waveform-ab ${abMode === "corregido" ? "is-b" : ""}`}>
-            {abMode === "corregido" ? "B" : "A"}
-          </span>
+          {abMode && (
+            <span className={`waveform-ab ${abMode === "corregido" ? "is-b" : ""}`}>
+              {abMode === "corregido" ? "B" : "A"}
+            </span>
+          )}
           <span className="mono waveform-duration">{formatTime(currentTime)} / {formatTime(duration)}</span>
-          <button
-            type="button"
-            className="btn btn-ghost btn-sm"
-            onClick={onImport}
-            disabled={importing}
-            title="Importar un archivo de audio"
-          >
-            {importing ? <Spinner label="Importando audio" /> : <Upload size={13} />}
-            Importar audio
-          </button>
+          {showImport && (
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={onImport}
+              disabled={importing}
+              title="Importar un archivo de audio"
+            >
+              {importing ? <Spinner label="Importando audio" /> : <Upload size={13} />}
+              Importar audio
+            </button>
+          )}
         </div>
       </div>
 
@@ -70,6 +78,9 @@ export function WaveformTimeline({
             <i key={index} style={{ height: `${Math.max(4, peak * 100)}%` }} />
           ))}
         </div>
+        {!bars.length && (
+          <span className="waveform-empty-label">{emptyLabel}</span>
+        )}
         <span className="waveform-center" aria-hidden="true" />
         <span className="waveform-playhead" style={{ left: `${percent}%` }} aria-hidden="true">
           <i />
@@ -79,7 +90,11 @@ export function WaveformTimeline({
       <div className="waveform-foot">
         <span className="mono">{formatTime(0)}</span>
         <span className="waveform-hint">
-          {hasAudio ? "Audio cargado en este navegador" : "Datos ilustrativos · sin audio real"}
+          {!hasPeaks && !demoFallback
+            ? "Sin muestras de forma de onda · el análisis no las devuelve"
+            : hasAudio
+              ? "Audio real cargado desde el backend"
+              : "Datos ilustrativos · sin audio real"}
         </span>
         <span className="mono">{formatTime(duration)}</span>
       </div>

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { Music2 } from "lucide-react";
+import { Activity, AlertTriangle, CheckCircle2, Music2, RefreshCw, X } from "lucide-react";
+import { ANALYSIS_STATUS, analysisRepository, isAnalysisError } from "../../../entities/analysis";
 import { seedProjects, useProjects } from "../../../entities/project";
 import { useSession } from "../../../entities/user";
 import {
@@ -9,11 +10,12 @@ import {
   deleteNote,
   moveNote,
   noteRepository,
-  pitchRows,
+  pitchRows as defaultPitchRows,
   setNotePitch,
   splitNote,
   splitNoteAt
 } from "../../../entities/note";
+import { useAnalysis } from "../../../features/analyze-audio";
 import {
   downloadProjectAudio,
   listProjectAudio,
@@ -26,6 +28,7 @@ import { audioLibrary } from "../../../shared/lib/audio/audioLibrary";
 import { audioBufferToWav, downloadBlob } from "../../../shared/lib/audio/wav";
 import { formatTime } from "../../../shared/lib/format";
 import { useToast } from "../../../shared/lib/hooks/useToast";
+import { resolveEditorNotes } from "../model/editorNotes.js";
 import { Toast } from "../../../shared/ui";
 import { StudioTopbar } from "../../../widgets/studio-topbar";
 import { ToolRail } from "../../../widgets/tool-rail";
@@ -54,12 +57,18 @@ export function EditorPage() {
     projects.find((item) => item.id === projectId) ||
     seedProjects.find((item) => item.id === projectId) ||
     { ...seedProjects[0], id: projectId };
+  const isDemoProject = seedProjects.some((item) => item.id === projectId);
 
-  const [notes, setNotes] = useState(() => loadProjectNotes(projectId));
+  const [notes, setNotes] = useState(() => resolveEditorNotes({
+    isDemoProject,
+    demoNotes: loadProjectNotes(projectId)
+  }));
   const [selectedId, setSelectedId] = useState(() => {
+    if (!isDemoProject) return null;
     const loaded = loadProjectNotes(projectId);
     return loaded[3]?.id ?? loaded[0]?.id ?? null;
   });
+  const [pitchRows, setPitchRows] = useState(defaultPitchRows);
   const [history, setHistory] = useState({ past: [], future: [] });
   const [saveState, setSaveState] = useState("saved");
   const [tool, setTool] = useState("select");
@@ -81,18 +90,34 @@ export function EditorPage() {
   const notesRef = useRef(notes);
   const historyRef = useRef(history);
   const editSnapshotRef = useRef(null);
+  const analysisNotesKeyRef = useRef(null);
+  const analysisSourceRef = useRef(null);
+  const saveStateRef = useRef(saveState);
+  const projectIdRef = useRef(projectId);
+  const remoteAudioControllerRef = useRef(null);
+  const analysis = useAnalysis({
+    audioFileId: isDemoProject ? null : (selectedAudioId || null),
+    accessToken: session?.accessToken
+  });
 
   notesRef.current = notes;
   historyRef.current = history;
+  saveStateRef.current = saveState;
+  projectIdRef.current = projectId;
 
-  const timelineDuration = Math.max(
-    16,
-    Math.min(audioAsset?.duration || TIMELINE_SECONDS, TIMELINE_SECONDS)
-  );
+  const analysisDuration = analysis.analysis?.durationSeconds;
+  const timelineDuration = useMemo(() => {
+    if (isDemoProject) {
+      return Math.max(16, Math.min(audioAsset?.duration || TIMELINE_SECONDS, TIMELINE_SECONDS));
+    }
+    return Math.max(1, audioAsset?.duration || analysisDuration || TIMELINE_SECONDS);
+  }, [isDemoProject, audioAsset?.duration, analysisDuration]);
+
   const visiblePeaks = useMemo(() => {
     if (!audioAsset?.peaks) return null;
+    if (!isDemoProject) return audioAsset.peaks;
     return slicePeaks(audioAsset.peaks, timelineDuration / audioAsset.duration);
-  }, [audioAsset, timelineDuration]);
+  }, [audioAsset, isDemoProject, timelineDuration]);
 
   const playback = usePlayback({ duration: timelineDuration, audioUrl: audioAsset?.url });
   const selectedNote = notes.find((note) => note.id === selectedId) || null;
@@ -100,11 +125,21 @@ export function EditorPage() {
 
   async function loadExistingAudio(audioFile) {
     if (!audioFile || remoteAudioLoading || uploading) return;
+    remoteAudioControllerRef.current?.abort();
+    const controller = new AbortController();
+    remoteAudioControllerRef.current = controller;
+    const requestedProjectId = projectId;
     setRemoteAudioLoading(true);
     try {
-      const file = await downloadProjectAudio(audioFile, session.accessToken);
+      const file = await downloadProjectAudio(audioFile, session.accessToken, {
+        signal: controller.signal
+      });
       const decoded = await audioImport.importFile(file);
       if (!decoded) return;
+      if (controller.signal.aborted || projectIdRef.current !== requestedProjectId) {
+        URL.revokeObjectURL(decoded.url);
+        return;
+      }
       const asset = { ...decoded, remoteId: audioFile.id };
       audioLibrary.register(projectId, asset);
       setAudioAsset(asset);
@@ -122,13 +157,17 @@ export function EditorPage() {
         )
       );
     } catch (error) {
+      if (controller.signal.aborted || error?.name === "AbortError") return;
       showToast(error.message || "No fue posible recuperar el audio guardado.", {
         title: "Audio no disponible",
         tone: "error",
         duration: 5000
       });
     } finally {
-      setRemoteAudioLoading(false);
+      if (remoteAudioControllerRef.current === controller) {
+        remoteAudioControllerRef.current = null;
+        if (projectIdRef.current === requestedProjectId) setRemoteAudioLoading(false);
+      }
     }
   }
 
@@ -221,6 +260,7 @@ export function EditorPage() {
   const saveProject = useCallback(() => {
     setSaveState("saving");
     noteRepository.save(projectId, notesRef.current);
+    noteRepository.saveSource(projectId, analysisSourceRef.current || "");
     window.setTimeout(() => {
       setSaveState("saved");
       showToast("Las notas y ajustes de esta sesión se guardaron en el navegador.", {
@@ -377,13 +417,19 @@ export function EditorPage() {
   }
 
   useEffect(() => {
-    const nextNotes = loadProjectNotes(projectId);
+    const nextNotes = resolveEditorNotes({
+      isDemoProject,
+      demoNotes: loadProjectNotes(projectId)
+    });
     setNotes(nextNotes);
     notesRef.current = nextNotes;
-    setSelectedId(nextNotes[3]?.id ?? nextNotes[0]?.id ?? null);
+    setSelectedId(isDemoProject ? (nextNotes[3]?.id ?? nextNotes[0]?.id ?? null) : null);
+    setPitchRows(defaultPitchRows);
     setHistory({ past: [], future: [] });
     historyRef.current = { past: [], future: [] };
     editSnapshotRef.current = null;
+    analysisNotesKeyRef.current = null;
+    analysisSourceRef.current = null;
     setSaveState("saved");
     setAudioAsset(audioLibrary.get(projectId));
     setAudioFiles([]);
@@ -391,32 +437,110 @@ export function EditorPage() {
     setRemoteAudioLoading(false);
     setTool("select");
     setZoom(1);
-  }, [projectId]);
+  }, [projectId, isDemoProject]);
 
   useEffect(() => {
+    if (isDemoProject) return;
+    analysisNotesKeyRef.current = null;
+    analysisSourceRef.current = null;
+    notesRef.current = [];
+    setNotes([]);
+    setPitchRows(defaultPitchRows);
+    setSelectedId(null);
+    const emptyHistory = { past: [], future: [] };
+    historyRef.current = emptyHistory;
+    setHistory(emptyHistory);
+    editSnapshotRef.current = null;
+    setSaveState("saved");
+  }, [projectId, selectedAudioId, isDemoProject]);
+
+  useEffect(() => {
+    if (isDemoProject || !analysis.analysis) return;
+
+    const mapped = analysis.analysis;
+    const analysisId = mapped.id;
+    const key = `${analysisId}:${mapped.updatedAt || ""}:${mapped.rawNotesCount}:${mapped.notes.length}`;
+    if (analysisNotesKeyRef.current === key) return;
+
+    const storedSource = noteRepository.getSource(projectId);
+    const storedNotes = noteRepository.getStored(projectId);
+    const restoredNotes = mapped.notes.length > 0
+      && storedSource === analysisId
+      && Array.isArray(storedNotes)
+      && storedNotes.length
+      ? storedNotes
+      : null;
+    const nextNotes = restoredNotes || mapped.notes;
+
+    analysisNotesKeyRef.current = key;
+    analysisSourceRef.current = analysisId;
+
+    if (saveStateRef.current === "dirty" && notesRef.current.length > 0) {
+      showToast(
+        "El nuevo análisis está listo, pero se conservaron tus cambios locales sin guardar. Guarda o reanaliza cuando decidas aplicarlo.",
+        { title: "Análisis listo", tone: "info", duration: 6000 }
+      );
+      return;
+    }
+
+    notesRef.current = nextNotes;
+    setNotes(nextNotes);
+    setPitchRows(mapped.pitchRows?.length ? mapped.pitchRows : defaultPitchRows);
+    setSelectedId((current) => (
+      nextNotes.some((note) => String(note.id) === String(current))
+        ? current
+        : nextNotes[0]?.id ?? null
+    ));
+    const emptyHistory = { past: [], future: [] };
+    historyRef.current = emptyHistory;
+    setHistory(emptyHistory);
+    editSnapshotRef.current = null;
+    setSaveState("saved");
+
+    if (mapped.invalidNoteCount > 0 && mapped.notes.length > 0) {
+      showToast(
+        `Se omitieron ${mapped.invalidNoteCount} nota(s) con datos incompletos; el resto se muestra con valores reales.`,
+        { title: "Datos parciales", tone: "warning", duration: 5000 }
+      );
+    }
+  }, [analysis.analysis, isDemoProject, projectId, showToast]);
+
+  useEffect(() => {
+    if (isDemoProject) {
+      setAudioFiles([]);
+      return undefined;
+    }
+
     let active = true;
-    listProjectAudio(projectId, session.accessToken)
+    remoteAudioControllerRef.current?.abort();
+    const controller = new AbortController();
+    remoteAudioControllerRef.current = controller;
+    listProjectAudio(projectId, session.accessToken, { signal: controller.signal })
       .then(async (response) => {
         if (!active) return;
         const files = response.items || [];
         setAudioFiles(files);
         const cached = audioLibrary.get(projectId);
-        if (cached) {
+        if (cached?.remoteId && files.some((file) => file.id === cached.remoteId)) {
           setAudioAsset(cached);
-          setSelectedAudioId(cached.remoteId || "");
+          setSelectedAudioId(cached.remoteId);
           return;
         }
         if (files.length === 0) return;
 
+        const analyzedFile = files.find((file) => analysisRepository.get(file.id)?.analysisId);
+        const targetFile = analyzedFile || files[0];
         setRemoteAudioLoading(true);
         try {
-          const file = await downloadProjectAudio(files[0], session.accessToken);
+          const file = await downloadProjectAudio(targetFile, session.accessToken, {
+            signal: controller.signal
+          });
           const decoded = await audioImport.importFile(file);
           if (!active || !decoded) return;
-          const asset = { ...decoded, remoteId: files[0].id };
+          const asset = { ...decoded, remoteId: targetFile.id };
           audioLibrary.register(projectId, asset);
           setAudioAsset(asset);
-          setSelectedAudioId(files[0].id);
+          setSelectedAudioId(targetFile.id);
           setProjects((current) =>
             current.map((item) =>
               item.id === projectId
@@ -444,8 +568,12 @@ export function EditorPage() {
       });
     return () => {
       active = false;
+      controller.abort();
+      if (remoteAudioControllerRef.current === controller) {
+        remoteAudioControllerRef.current = null;
+      }
     };
-  }, [projectId, session.accessToken]);
+  }, [projectId, session.accessToken, isDemoProject]);
 
   useEffect(() => {
     if (audioImport.status === "error" && audioImport.error) {
@@ -509,6 +637,51 @@ export function EditorPage() {
   const canUndo = history.past.length > 0;
   const canRedo = history.future.length > 0;
 
+  let analysisHint = "";
+  if (!selectedAudioId) {
+    analysisHint = "Este proyecto no tiene audio guardado. Carga un archivo para poder analizarlo.";
+  } else if (analysis.status === ANALYSIS_STATUS.IDLE) {
+    analysisHint = "El audio está listo. Ejecuta el análisis para cargar las notas detectadas por el backend.";
+  } else if (analysis.status === ANALYSIS_STATUS.LOADING) {
+    analysisHint = "Recuperando el análisis guardado para este archivo de audio…";
+  } else if (analysis.status === ANALYSIS_STATUS.STARTING) {
+    analysisHint = "Solicitando el análisis al backend…";
+  } else if (analysis.status === ANALYSIS_STATUS.PENDING) {
+    analysisHint = "El trabajo está en cola. La vista se actualizará automáticamente.";
+  } else if (analysis.status === ANALYSIS_STATUS.PROCESSING) {
+    analysisHint = "El backend está procesando el audio. Puedes seguir usando el editor mientras termina.";
+  } else if (analysis.status === ANALYSIS_STATUS.COMPLETED) {
+    analysisHint = `${analysis.analysis?.notes.length || 0} nota(s) detectadas con datos reales. Los cambios que hagas se guardan localmente.`;
+  } else if (analysis.status === ANALYSIS_STATUS.EMPTY) {
+    analysisHint = "El backend completó el análisis, pero no detectó notas vocales en este audio.";
+  } else if (analysis.status === ANALYSIS_STATUS.CANCELLED) {
+    analysisHint =
+      "Se detuvieron el polling y las solicitudes de este navegador. El backend puede continuar un trabajo ya aceptado; reanudarlo sin una referencia local requiere el endpoint G1.";
+  } else {
+    analysisHint = analysis.error || "No fue posible obtener el análisis.";
+  }
+
+  const canResumeAnalysis = analysis.status === ANALYSIS_STATUS.CANCELLED && analysis.hasReference;
+  const analysisAction = (isAnalysisError(analysis.status) || canResumeAnalysis) && analysis.hasReference
+    ? analysis.retry
+    : analysis.start;
+  const analysisActionLabel = analysis.isBusy
+    ? "Procesando…"
+    : canResumeAnalysis
+      ? "Reanudar consulta"
+    : isAnalysisError(analysis.status)
+      ? "Reintentar"
+      : analysis.analysis
+        ? "Reanalizar"
+        : "Analizar audio";
+  const analysisIcon = analysis.isBusy
+    ? <RefreshCw size={13} className="analysis-spin" />
+    : isAnalysisError(analysis.status)
+      ? <AlertTriangle size={13} />
+      : analysis.status === ANALYSIS_STATUS.COMPLETED
+        ? <CheckCircle2 size={13} />
+        : <Activity size={13} />;
+
   return (
     <div className={`editor-shell ${inspectorOpen ? "inspector-open" : "inspector-closed"}`}>
       <StudioTopbar
@@ -519,7 +692,9 @@ export function EditorPage() {
         onRedo={redo}
         onBack={() => navigate("/app/projects")}
         onSettings={() => navigate("/app/settings")}
-        onAnalysis={() => navigate(`/app/analysis/${project.id}`)}
+        onAnalysis={() => navigate(
+          `/app/analysis/${project.id}${selectedAudioId ? `?audioFileId=${encodeURIComponent(selectedAudioId)}` : ""}`
+        )}
         onSave={saveProject}
         onToggleInspector={() => setInspectorOpen((value) => !value)}
         inspectorOpen={inspectorOpen}
@@ -575,6 +750,43 @@ export function EditorPage() {
               <span className="tool-hint">{TOOL_HINTS[tool]}</span>
             </div>
 
+            {!isDemoProject && (
+              <div className={`editor-analysis-bar status-${analysis.status}`} aria-live="polite">
+                <span className="editor-analysis-icon">{analysisIcon}</span>
+                <div className="editor-analysis-copy">
+                  <strong>{analysis.statusLabel}</strong>
+                  <span>{analysisHint}</span>
+                </div>
+                <div className="editor-analysis-actions">
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={analysisAction}
+                    disabled={!selectedAudioId || analysis.isBusy}
+                  >
+                    {analysisIcon}
+                    {analysisActionLabel}
+                  </button>
+                  {analysis.isBusy && (
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      onClick={analysis.cancel}
+                    >
+                      <X size={13} /> Cancelar
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    onClick={() => navigate(`/app/analysis/${project.id}${selectedAudioId ? `?audioFileId=${encodeURIComponent(selectedAudioId)}` : ""}`)}
+                  >
+                    Ver análisis
+                  </button>
+                </div>
+              </div>
+            )}
+
             <div className="timeline-scroll" tabIndex={-1}>
               <div className="timeline-stage" style={{ width: `${zoom * 100}%` }}>
                 <WaveformTimeline
@@ -584,6 +796,7 @@ export function EditorPage() {
                   abMode={abMode}
                   fileName={audioAsset?.name}
                   hasAudio={Boolean(audioAsset)}
+                  demoFallback={isDemoProject}
                   importing={
                     audioImport.status === "loading" || remoteAudioLoading || uploading
                   }
@@ -597,6 +810,11 @@ export function EditorPage() {
                   tool={tool}
                   totalDuration={timelineDuration}
                   currentTime={playback.currentTime}
+                  emptyMessage={
+                    isDemoProject
+                      ? ""
+                      : "No hay notas detectadas. Ejecuta «Analizar audio» para obtener resultados reales."
+                  }
                   onSelect={handleSelect}
                   onClearSelection={() => setSelectedId(null)}
                   onSeek={playback.seek}

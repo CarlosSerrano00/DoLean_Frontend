@@ -4,12 +4,14 @@ import { SNAP_SECONDS, getBarMarks } from "../../../entities/note";
 import { isBlackKey } from "../../../entities/note";
 
 export function PianoRoll({
-  notes,
-  pitchRows,
+  notes = [],
+  pitchRows = [],
   selectedId,
   tool,
   totalDuration,
   currentTime,
+  readOnly = false,
+  emptyMessage = "",
   onSelect,
   onClearSelection,
   onSeek,
@@ -25,6 +27,7 @@ export function PianoRoll({
   const callbacksRef = useRef(null);
   const [draggingId, setDraggingId] = useState(null);
   const [hoverTime, setHoverTime] = useState(null);
+  const safeDuration = Math.max(0.1, Number(totalDuration) || 0.1);
 
   callbacksRef.current = { onEditStart, onEditEnd, onPreviewNote, onSplitNoteAt };
 
@@ -91,35 +94,37 @@ export function PianoRoll({
   function timeFromClientX(clientX, element) {
     const rect = element.getBoundingClientRect();
     const ratio = clamp((clientX - rect.left) / rect.width, 0, 1);
-    return ratio * totalDuration;
+    return ratio * safeDuration;
   }
 
   function handleGridPointerDown(event) {
     if (event.target.closest?.(".note-block")) return;
-    onClearSelection();
-    onSeek(timeFromClientX(event.clientX, event.currentTarget));
+    onClearSelection?.();
+    onSeek?.(timeFromClientX(event.clientX, event.currentTarget));
     setHoverTime(null);
   }
 
   function handleRulerPointerDown(event) {
-    onSeek(timeFromClientX(event.clientX, event.currentTarget));
+    onSeek?.(timeFromClientX(event.clientX, event.currentTarget));
   }
 
   function handlePointerMoveOnGrid(event) {
     if (dragRef.current) return;
     const rect = event.currentTarget.getBoundingClientRect();
     const ratio = clamp((event.clientX - rect.left) / rect.width, 0, 1);
-    setHoverTime(ratio * totalDuration);
+    setHoverTime(ratio * safeDuration);
   }
 
   function beginInteraction(event, note, mode) {
     if (event.button !== 0) return;
     event.stopPropagation();
     event.preventDefault();
-    onSelect(note.id);
+    onSelect?.(note.id);
+
+    if (readOnly) return;
 
     if (tool === "split") {
-      onSplitNoteAt(note.id, timeFromClientX(event.clientX, gridRef.current));
+      onSplitNoteAt?.(note.id, timeFromClientX(event.clientX, gridRef.current));
       return;
     }
 
@@ -135,8 +140,8 @@ export function PianoRoll({
       startY: event.clientY,
       original: { ...note },
       width: rect.width,
-      rowHeight: rect.height / pitchRows.length,
-      duration: totalDuration,
+      rowHeight: rect.height / Math.max(1, pitchRows.length),
+      duration: safeDuration,
       pitchRows,
       edited: false
     };
@@ -144,16 +149,23 @@ export function PianoRoll({
   }
 
   function handleNoteKeyDown(event, note) {
-    const maxStart = Math.max(0, totalDuration - note.duration);
+    const maxStart = Math.max(0, safeDuration - note.duration);
+    if (readOnly) {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        onSelect?.(note.id);
+      }
+      return;
+    }
     if (event.key === "Delete" || event.key === "Backspace") {
       event.preventDefault();
-      onDeleteNote(note.id);
+      onDeleteNote?.(note.id);
       return;
     }
     if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
       event.preventDefault();
       const direction = event.key === "ArrowRight" ? 1 : -1;
-      onCommitNote(note.id, {
+      onCommitNote?.(note.id, {
         start: roundTo(clamp(note.start + direction * 0.1, 0, maxStart), SNAP_SECONDS)
       });
       return;
@@ -161,24 +173,28 @@ export function PianoRoll({
     if (event.key === "ArrowUp" || event.key === "ArrowDown") {
       event.preventDefault();
       const direction = event.key === "ArrowUp" ? -1 : 1;
-      const row = clamp(note.row + direction, 0, pitchRows.length - 1);
-      onCommitNote(note.id, { row, pitch: pitchRows[row] });
+      const row = clamp(note.row + direction, 0, Math.max(0, pitchRows.length - 1));
+      onCommitNote?.(note.id, { row, pitch: pitchRows[row] });
       return;
     }
     if (event.key === "Enter" || event.key === " ") {
       event.preventDefault();
-      onSelect(note.id);
+      onSelect?.(note.id);
     }
   }
 
-  const marks = getBarMarks(totalDuration);
+  const barSeconds = safeDuration > 60 ? 10 : safeDuration > 30 ? 5 : 2;
+  const marks = getBarMarks(safeDuration, barSeconds);
 
   return (
-    <div className="piano-roll">
+    <div
+      className={`piano-roll ${readOnly ? "is-readonly" : ""}`}
+      style={{ "--rows": Math.max(1, pitchRows.length) }}
+    >
       <div className="roll-ruler-row">
         <div className="ruler-corner">
-          <span>COMPÁS</span>
-          <span className="mono">4/4</span>
+          <span>{barSeconds === 2 ? "COMPÁS" : "TIEMPO"}</span>
+          <span className="mono">{barSeconds === 2 ? "4/4" : `${barSeconds} s`}</span>
         </div>
         <div
           className="ruler-track"
@@ -186,12 +202,12 @@ export function PianoRoll({
           role="slider"
           aria-label="Posición temporal"
           aria-valuemin={0}
-          aria-valuemax={Math.round(totalDuration)}
+          aria-valuemax={Math.round(safeDuration)}
           aria-valuenow={Math.round(currentTime)}
           tabIndex={0}
           onKeyDown={(event) => {
-            if (event.key === "ArrowRight") onSeek(clamp(currentTime + 0.5, 0, totalDuration));
-            if (event.key === "ArrowLeft") onSeek(clamp(currentTime - 0.5, 0, totalDuration));
+            if (event.key === "ArrowRight") onSeek?.(clamp(currentTime + 0.5, 0, safeDuration));
+            if (event.key === "ArrowLeft") onSeek?.(clamp(currentTime - 0.5, 0, safeDuration));
           }}
         >
           {marks.map((mark) => (
@@ -205,13 +221,13 @@ export function PianoRoll({
             </span>
           ))}
           {hoverTime !== null && (
-            <span className="ruler-hover-time mono" style={{ left: `${(hoverTime / totalDuration) * 100}%` }}>
+            <span className="ruler-hover-time mono" style={{ left: `${(hoverTime / safeDuration) * 100}%` }}>
               {formatTime(hoverTime)}
             </span>
           )}
           <span
             className="ruler-playhead"
-            style={{ left: `${(currentTime / totalDuration) * 100}%` }}
+            style={{ left: `${(currentTime / safeDuration) * 100}%` }}
             aria-hidden="true"
           />
         </div>
@@ -245,43 +261,62 @@ export function PianoRoll({
           </div>
           <div className="grid-lines" aria-hidden="true" />
 
-          {notes.map((note) => (
-            <div
-              key={note.id}
-              className={`note-block ${selectedId === note.id ? "note-selected" : ""} ${
-                note.corrected ? "note-corrected" : ""
-              } ${draggingId === note.id ? "is-dragging" : ""}`}
-              role="button"
-              tabIndex={0}
-              aria-pressed={selectedId === note.id}
-              style={{
-                top: `calc(${note.row} * var(--row-h))`,
-                left: `${(note.start / totalDuration) * 100}%`,
-                width: `${(note.duration / totalDuration) * 100}%`
-              }}
-              onPointerDown={(event) => beginInteraction(event, note, "move")}
-              onKeyDown={(event) => handleNoteKeyDown(event, note)}
-              onFocus={() => onSelect(note.id)}
-              title={`${note.pitch} · ${formatCents(note.cents)} cents · ${formatTime(note.start)}`}
-            >
-              <span className="note-pitch">{note.pitch}</span>
-              <span className={`note-cents mono ${note.corrected ? "is-clean" : ""}`}>
-                {formatCents(note.cents)}
-              </span>
-              <span className="sr-only">
-                {" "}cents · {note.duration.toFixed(2)} segundos
-              </span>
-              <span
-                className="note-resize-handle"
-                onPointerDown={(event) => beginInteraction(event, note, "resize")}
-                aria-hidden="true"
-              />
-            </div>
-          ))}
+          {notes.map((note) => {
+            const centsText = Number.isFinite(note.cents)
+              ? `${formatCents(note.cents)} cents`
+              : "cents sin dato";
+            const frequencyText = Number.isFinite(note.frequencyHz)
+              ? ` · ${note.frequencyHz.toFixed(2)} Hz`
+              : "";
+            const end = Number.isFinite(note.end) ? note.end : note.start + note.duration;
+
+            return (
+              <div
+                key={note.id}
+                className={`note-block ${selectedId === note.id ? "note-selected" : ""} ${
+                  note.corrected ? "note-corrected" : ""
+                } ${draggingId === note.id ? "is-dragging" : ""} ${
+                  readOnly ? "is-readonly" : ""
+                }`}
+                role="button"
+                tabIndex={0}
+                aria-pressed={selectedId === note.id}
+                aria-label={`${note.pitch}, ${formatTime(note.start)} a ${formatTime(end)}${frequencyText}`}
+                style={{
+                  top: `calc(${note.row} * var(--row-h))`,
+                  left: `${(note.start / safeDuration) * 100}%`,
+                  width: `${(note.duration / safeDuration) * 100}%`
+                }}
+                onPointerDown={(event) => beginInteraction(event, note, "move")}
+                onKeyDown={(event) => handleNoteKeyDown(event, note)}
+                onFocus={() => onSelect?.(note.id)}
+                title={`${note.pitch} · ${centsText}${frequencyText} · ${formatTime(note.start)}–${formatTime(end)}`}
+              >
+                <span className="note-pitch">{note.pitch}</span>
+                <span className={`note-cents mono ${note.corrected ? "is-clean" : ""}`}>
+                  {Number.isFinite(note.cents) ? formatCents(note.cents) : "—"}
+                </span>
+                <span className="sr-only">
+                  {" "}{centsText} · {note.duration.toFixed(2)} segundos
+                </span>
+                {!readOnly && (
+                  <span
+                    className="note-resize-handle"
+                    onPointerDown={(event) => beginInteraction(event, note, "resize")}
+                    aria-hidden="true"
+                  />
+                )}
+              </div>
+            );
+          })}
+
+          {!notes.length && emptyMessage && (
+            <div className="piano-roll-empty" role="status">{emptyMessage}</div>
+          )}
 
           <span
             className="roll-playhead"
-            style={{ left: `${(currentTime / totalDuration) * 100}%` }}
+            style={{ left: `${(currentTime / safeDuration) * 100}%` }}
             aria-hidden="true"
           >
             <i />
@@ -290,7 +325,7 @@ export function PianoRoll({
           {hoverTime !== null && (
             <span
               className="roll-hover-line"
-              style={{ left: `${(hoverTime / totalDuration) * 100}%` }}
+              style={{ left: `${(hoverTime / safeDuration) * 100}%` }}
               aria-hidden="true"
             />
           )}

@@ -14,7 +14,9 @@ import {
   formatTimePrecise,
   roundTo
 } from "../../../shared/lib/format";
-import { pitchToFrequency, pitchToOctave } from "../../../entities/note";
+
+import { pitchToOctave } from "../../../entities/note";
+import { getNoteFrequencyDisplay } from "../model/frequencyDisplay.js";
 
 function RangeField({
   label,
@@ -120,27 +122,41 @@ export function NoteInspector({
   onSplit,
   onDelete,
   onCorrect,
-  onClose
+  onClose,
+  readOnly = false
 }) {
   if (!note) {
     return (
-      <aside className="note-inspector inspector-empty" aria-label="Inspector de nota">
+      <aside className={`note-inspector inspector-empty ${readOnly ? "is-readonly" : ""}`} aria-label="Inspector de nota">
         <div className="inspector-empty-state">
           <span className="inspector-empty-icon"><MousePointer2 size={20} /></span>
           <h3>Selecciona una nota</h3>
-          <p>Haz clic sobre un bloque del piano roll para editar su afinación, posición y duración.</p>
+          <p>
+            {readOnly
+              ? "Haz clic sobre un bloque o una fila de la tabla para consultar la nota detectada."
+              : "Haz clic sobre un bloque del piano roll para editar su afinación, posición y duración."}
+          </p>
         </div>
       </aside>
     );
   }
 
-  const frequency = pitchToFrequency(note.pitch, note.cents);
+  const hasCents = Number.isFinite(note.cents);
+  const frequencyDisplay = getNoteFrequencyDisplay(note);
   const maxStart = Math.max(0, totalDuration - note.duration);
   const maxDuration = Math.max(0.4, totalDuration - note.start);
-  const centsTone = note.corrected ? "is-corrected" : Math.abs(note.cents) > 10 ? "is-warning" : "is-near";
+  const centsTone = !hasCents
+    ? "is-neutral"
+    : note.corrected
+      ? "is-corrected"
+      : Math.abs(note.cents) > 10
+        ? "is-warning"
+        : "is-near";
   const driftAverage = note.drift?.length
     ? note.drift.reduce((sum, value) => sum + value, 0) / note.drift.length
     : null;
+  const endTime = Number.isFinite(note.end) ? note.end : note.start + note.duration;
+  const confidence = Number.isFinite(note.confidence) ? Math.round(note.confidence * 100) : null;
 
   function preview(field, value) {
     onPreview(note.id, { [field]: value });
@@ -159,19 +175,21 @@ export function NoteInspector({
   }
 
   return (
-    <aside className="note-inspector" aria-label="Inspector de nota">
+    <aside className={`note-inspector ${readOnly ? "is-readonly" : ""}`} aria-label="Inspector de nota">
       <div className="inspector-heading">
         <div>
-          <span className="section-kicker">INSPECTOR</span>
-          <h3>Nota seleccionada</h3>
+          <span className="section-kicker">{readOnly ? "NOTA DETECTADA" : "INSPECTOR"}</span>
+          <h3>{readOnly ? "Detalle de la nota" : "Nota seleccionada"}</h3>
         </div>
-        <button
-          className="icon-button inspector-close"
-          onClick={onClose}
-          aria-label="Cerrar inspector"
-        >
-          <X size={15} />
-        </button>
+        {onClose && (
+          <button
+            className="icon-button inspector-close"
+            onClick={onClose}
+            aria-label="Cerrar inspector"
+          >
+            <X size={15} />
+          </button>
+        )}
       </div>
 
       <div className="selected-note-card">
@@ -179,15 +197,17 @@ export function NoteInspector({
         <div>
           <strong>{note.pitch}</strong>
           <span className={centsTone}>
-            {note.corrected
-              ? "Afinación centrada"
-              : Math.abs(note.cents) > 10
-                ? "Requiere ajuste"
-                : "Cerca del objetivo"}
+            {!hasCents
+              ? "Sin desviación reportada"
+              : note.corrected
+                ? "Afinación centrada"
+                : Math.abs(note.cents) > 10
+                  ? "Requiere ajuste"
+                  : "Cerca del objetivo"}
           </span>
         </div>
         <span className={`cents-value ${centsTone}`}>
-          {formatCents(note.cents)} <small>cents</small>
+          {hasCents ? formatCents(note.cents) : "—"} <small>cents</small>
         </span>
       </div>
 
@@ -197,19 +217,40 @@ export function NoteInspector({
           <strong className="mono">{pitchToOctave(note.pitch)}</strong>
         </div>
         <div>
-          <span>Frecuencia</span>
-          <strong className="mono">{formatFrequency(frequency)}</strong>
+          <span>{frequencyDisplay.label}</span>
+          <strong className="mono">
+            {frequencyDisplay.frequencyHz === null
+              ? "No disponible"
+              : formatFrequency(frequencyDisplay.frequencyHz)}
+          </strong>
         </div>
         <div>
           <span>Inicio</span>
           <strong className="mono">{formatTimePrecise(note.start)}</strong>
         </div>
         <div>
+          <span>Fin</span>
+          <strong className="mono">{formatTimePrecise(endTime)}</strong>
+        </div>
+        <div>
           <span>Duración</span>
           <strong className="mono">{note.duration.toFixed(2)} s</strong>
         </div>
+        <div>
+          <span>Confianza</span>
+          <strong className="mono">{confidence === null ? "—" : `${confidence} %`}</strong>
+        </div>
       </div>
 
+      {readOnly && (
+        <div className="inspector-readonly-note">
+          <MousePointer2 size={14} />
+          <span>Datos calculados por el backend. La edición de notas permanece en el editor.</span>
+        </div>
+      )}
+
+      {!readOnly && (
+        <>
       <div className="inspector-divider" />
 
       <div className="inspector-fields">
@@ -232,8 +273,8 @@ export function NoteInspector({
 
         <RangeField
           label="Desviación"
-          value={note.cents}
-          display={`${formatCents(note.cents)} cents`}
+          value={hasCents ? note.cents : 0}
+          display={hasCents ? `${formatCents(note.cents)} cents` : "Sin dato"}
           min={-50}
           max={50}
           step={1}
@@ -302,6 +343,8 @@ export function NoteInspector({
           </button>
         </div>
       </div>
+        </>
+      )}
     </aside>
   );
 }

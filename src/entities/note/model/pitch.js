@@ -23,6 +23,26 @@ export function midiToFrequency(midi) {
   return 440 * Math.pow(2, (midi - 69) / 12);
 }
 
+export function frequencyToMidi(frequency) {
+  const value = Number(frequency);
+  if (!Number.isFinite(value) || value <= 0) return null;
+  return 69 + 12 * Math.log2(value / 440);
+}
+
+export function frequencyToPitch(frequency) {
+  const midi = frequencyToMidi(frequency);
+  if (midi === null) return null;
+  const nearestMidi = Math.max(0, Math.min(127, Math.round(midi)));
+  const referenceFrequency = midiToFrequency(nearestMidi);
+  const cents = 1200 * Math.log2(Number(frequency) / referenceFrequency);
+  return {
+    midi,
+    nearestMidi,
+    pitch: midiToPitch(nearestMidi),
+    cents
+  };
+}
+
 export function pitchToFrequency(pitch, cents = 0) {
   const midi = pitchToMidi(pitch);
   if (midi === null) return 0;

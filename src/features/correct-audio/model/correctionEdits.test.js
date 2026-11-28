@@ -31,6 +31,17 @@ test("descarta notas locales, sin tono y solapadas", () => {
   assert.deepEqual(out.edits.map((e) => e.note_id), [id(1)]);
 });
 
+test("cuenta divisiones, ajustes de tiempo y deriva locales sin cambiar las ediciones", () => {
+  const out = buildCorrectionEdits([
+    note(1, { initialStart: 1, initialEnd: 1.5, start: 1, end: 1.2, driftReduction: 40 }),
+    { ...note(2), id: "local:split" }
+  ]);
+  assert.equal(out.unbackedSplits, 1);
+  assert.equal(out.timingEdited, 1);
+  assert.equal(out.driftEdited, 1);
+  assert.deepEqual(out.edits.map((e) => e.note_id), [id(1)]);
+});
+
 test("respeta el máximo de 64 ediciones", () => {
   const many = Array.from({ length: 70 }, (_, i) => ({
     id: `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`,

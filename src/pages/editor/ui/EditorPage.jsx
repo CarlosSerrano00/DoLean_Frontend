@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { Activity, AlertTriangle, CheckCircle2, Music2, RefreshCw, Trash2, Wand2, X } from "lucide-react";
-import { ANALYSIS_STATUS, analysisRepository, isAnalysisError } from "../../../entities/analysis";
+import { ANALYSIS_STATUS, analysisRepository, buildPitchSegments, isAnalysisError } from "../../../entities/analysis";
 import { projectRepository, seedProjects, useProjects } from "../../../entities/project";
 import { useSession } from "../../../entities/user";
 import {
   TIMELINE_SECONDS,
+  adjustNoteDrift,
   correctNote,
   deleteNote,
   moveNote,
@@ -37,6 +38,7 @@ import { StudioTopbar } from "../../../widgets/studio-topbar";
 import { ToolRail } from "../../../widgets/tool-rail";
 import { WaveformTimeline } from "../../../widgets/waveform-timeline";
 import { PianoRoll } from "../../../widgets/piano-roll";
+import { PitchTrajectory } from "../../../widgets/pitch-trajectory";
 import { NoteInspector } from "../../../widgets/note-inspector";
 import { TransportBar } from "../../../widgets/transport-bar";
 
@@ -87,6 +89,7 @@ export function EditorPage() {
   const [exporting, setExporting] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
+  const [showPitchTrack, setShowPitchTrack] = useState(false);
 
   const audioImport = useAudioImport();
   const fileInputRef = useRef(null);
@@ -134,6 +137,7 @@ export function EditorPage() {
     audioUrl: showCorrected ? correction.correctedAsset.url : audioAsset?.url
   });
   const selectedNote = notes.find((note) => note.id === selectedId) || null;
+  const pitchSegments = useMemo(() => buildPitchSegments(notes), [notes]);
   const { toast, showToast, dismissToast } = useToast();
 
   useEffect(() => {
@@ -251,6 +255,19 @@ export function EditorPage() {
 
   const commitPitch = useCallback((noteId, pitch, row) => {
     applyChange((current) => setNotePitch(current, noteId, pitch, row));
+  }, [applyChange]);
+
+  const previewDrift = useCallback((noteId, reduction) => {
+    setNotes((current) => {
+      const next = adjustNoteDrift(current, noteId, reduction);
+      notesRef.current = next;
+      return next;
+    });
+    markDirty();
+  }, [markDirty]);
+
+  const commitDrift = useCallback((noteId, reduction) => {
+    applyChange((current) => adjustNoteDrift(current, noteId, reduction));
   }, [applyChange]);
 
   const undo = useCallback(() => {
@@ -446,14 +463,28 @@ export function EditorPage() {
       showToast("Analiza el audio antes de corregir la afinación.", { title: "Falta el análisis", tone: "warning" });
       return;
     }
-    const { edits, mode, truncated } = buildCorrectionEdits(notesRef.current);
+    const {
+      edits,
+      mode,
+      truncated,
+      unbackedSplits,
+      timingEdited,
+      driftEdited
+    } = buildCorrectionEdits(notesRef.current);
     if (edits.length === 0) {
       showToast("No hay notas del análisis con tono detectable para corregir.", { title: "Sin notas", tone: "warning" });
       return;
     }
+    const localNotesNotice = [];
+    if (unbackedSplits > 0) localNotesNotice.push(`${unbackedSplits} segmento(s) dividido(s)`);
+    if (timingEdited > 0) localNotesNotice.push(`${timingEdited} ajuste(s) de tiempo`);
+    if (driftEdited > 0) localNotesNotice.push(`${driftEdited} estabilización(es) de deriva`);
+    const scopeSuffix = localNotesNotice.length
+      ? ` Nota: ${localNotesNotice.join(", ")} son locales; el backend aplica desplazamiento tonal por segmento original.`
+      : "";
     showToast(
-      `${edits.length} nota(s) ${mode === "edited" ? "editadas" : "llevadas a su semitono más cercano"}${truncated ? " (máximo 64 por solicitud)" : ""}. El servidor puede tardar unos minutos.`,
-      { title: "Corrección solicitada", tone: "info", duration: 5000 }
+      `${edits.length} nota(s) ${mode === "edited" ? "editadas" : "llevadas a su semitono más cercano"}${truncated ? " (máximo 64 por solicitud)" : ""}. El servidor puede tardar unos minutos.${scopeSuffix}`,
+      { title: "Corrección solicitada", tone: "info", duration: localNotesNotice.length ? 6800 : 5000 }
     );
     const asset = await correction.apply({ analysisId: analysis.analysisId, edits });
     if (asset) {
@@ -477,7 +508,14 @@ export function EditorPage() {
       setSelectedAudioId("");
       setAbMode("original");
       setProjects((current) => current.map((item) => item.id === projectId
-        ? { ...item, files: remaining.length, source: remaining[0]?.original_filename || "Sin archivo" }
+        ? {
+            ...item,
+            files: remaining.length,
+            source: remaining[0]?.original_filename || "Sin archivo",
+            duration: remaining.length
+              ? (Number.isFinite(Number(remaining[0]?.duration_seconds)) ? formatTime(remaining[0].duration_seconds) : item.duration)
+              : "00:00"
+          }
         : item));
       showToast("El audio se eliminó del backend.", { title: "Audio eliminado", tone: "success" });
       if (remaining[0]) loadExistingAudio(remaining[0]);
@@ -896,6 +934,16 @@ export function EditorPage() {
                   )}
                   <button
                     type="button"
+                    className={`btn btn-sm ${showPitchTrack ? "btn-secondary" : "btn-ghost"}`}
+                    onClick={() => setShowPitchTrack((value) => !value)}
+                    aria-pressed={showPitchTrack}
+                    disabled={!selectedAudioId}
+                    title="Mostrar u ocultar la trayectoria F0 del análisis"
+                  >
+                    <Activity size={13} /> Trayectoria F0
+                  </button>
+                  <button
+                    type="button"
                     className="btn btn-ghost btn-sm"
                     onClick={() => navigate(`/app/analysis/${project.id}${selectedAudioId ? `?audioFileId=${encodeURIComponent(selectedAudioId)}` : ""}`)}
                   >
@@ -977,6 +1025,18 @@ export function EditorPage() {
                   onSeek={playback.seek}
                   onImport={() => fileInputRef.current?.click()}
                 />
+                {!isDemoProject && showPitchTrack && (
+                  <PitchTrajectory
+                    segments={pitchSegments}
+                    duration={timelineDuration}
+                    currentTime={playback.currentTime}
+                    selectedId={selectedId}
+                    height={120}
+                    emptyMessage="Ejecuta «Analizar audio» para visualizar la trayectoria F0."
+                    onSeek={playback.seek}
+                    onSelect={handleSelect}
+                  />
+                )}
                 <PianoRoll
                   notes={notes}
                   pitchRows={pitchRows}
@@ -1037,6 +1097,8 @@ export function EditorPage() {
             onEditStart={beginEdit}
             onEditEnd={endEdit}
             onSetPitch={commitPitch}
+            onPreviewDrift={previewDrift}
+            onCommitDrift={commitDrift}
             onSplit={handleSplit}
             onDelete={handleDelete}
             onCorrect={handleCorrect}

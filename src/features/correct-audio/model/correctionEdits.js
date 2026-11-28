@@ -10,6 +10,10 @@ function isBackendNote(note) {
     && Number.isFinite(Number(detected));
 }
 
+function differsFromInitial(value, initial) {
+  return Number.isFinite(Number(initial)) && Math.abs(Number(value) - Number(initial)) > 1e-6;
+}
+
 /**
  * Convierte las notas del editor en el cuerpo `edits` de POST /corrections.
  * - Solo notas que vienen del análisis (id UUID) y con tono detectado.
@@ -46,10 +50,18 @@ export function buildCorrectionEdits(notes = [], { maxEdits = MAX_CORRECTION_EDI
     lastEnd = end;
   }
 
+  const unbackedSplits = notes.filter((note) => !UUID.test(String(note?.id || ""))).length;
+  const timingEdited = notes.filter((note) => isBackendNote(note)
+    && (differsFromInitial(note.start, note.initialStart) || differsFromInitial(note.end, note.initialEnd))).length;
+  const driftEdited = notes.filter((note) => isBackendNote(note) && Number(note.driftReduction) > 0).length;
+
   return {
     mode,
     edits: result.slice(0, maxEdits),
     truncated: result.length > maxEdits,
-    skipped: notes.length - result.length
+    skipped: notes.length - result.length,
+    unbackedSplits,
+    timingEdited,
+    driftEdited
   };
 }

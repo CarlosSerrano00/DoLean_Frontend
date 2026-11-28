@@ -4,7 +4,7 @@ import { request } from "../../../shared/api/httpClient.js";
 
 const enc = (value) => encodeURIComponent(String(value));
 
-/** POST /audio-files/{id}/corrections → { correction_request_id, job_id, status, status_url } */
+/** POST /audio-files/{id}/corrections → { correction_request_id, job_id, status, status_url, worker_wake_url } */
 export function requestCorrection(audioFileId, { analysisId, edits }, accessToken) {
   if (!audioFileId) return Promise.reject(new Error("Selecciona un audio antes de corregir."));
   if (!analysisId) return Promise.reject(new Error("Analiza el audio antes de solicitar la corrección."));
@@ -16,6 +16,27 @@ export function requestCorrection(audioFileId, { analysisId, edits }, accessToke
     accessToken,
     body: JSON.stringify({ analysis_id: analysisId, edits, output_format: "wav" })
   });
+}
+
+export const WORKER_WAKE_INTERVAL_MS = 20_000;
+
+/**
+ * ¿Toca volver a despertar al worker? Solo mientras el trabajo sigue pendiente y como
+ * máximo una vez cada WORKER_WAKE_INTERVAL_MS.
+ */
+export function shouldWakeWorker(wakeUrl, jobStatus, lastWakeAt, now = Date.now()) {
+  if (!wakeUrl || jobStatus !== "pending") return false;
+  return lastWakeAt == null || now - lastWakeAt >= WORKER_WAKE_INTERVAL_MS;
+}
+
+/**
+ * Despierta al worker gratuito de Render. Render no lo despierta con peticiones que salen de
+ * la API (también alojada en Render), pero sí con las del navegador. La respuesta no se lee
+ * (modo no-cors) y cualquier error se ignora: solo importa que la petición llegue.
+ */
+export function wakeWorker(wakeUrl) {
+  if (!wakeUrl || typeof fetch !== "function") return;
+  fetch(wakeUrl, { mode: "no-cors", cache: "no-store" }).catch(() => {});
 }
 
 /** GET /audio-files/{id}/versions → versiones corregidas, la más reciente primero. */

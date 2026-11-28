@@ -5,7 +5,9 @@ import {
   downloadCorrectedVersion,
   getCorrectedVersion,
   listCorrectedVersions,
-  requestCorrection
+  requestCorrection,
+  shouldWakeWorker,
+  wakeWorker
 } from "../api/correctionApi.js";
 
 export const CORRECTION_STATUS = {
@@ -107,6 +109,12 @@ export function useCorrection({ audioFileId, accessToken }) {
       const started = await requestCorrection(audioFileId, { analysisId, edits }, accessToken);
       setStatus(CORRECTION_STATUS.PROCESSING);
       const deadline = Date.now() + MAX_WAIT_MS;
+      const wakeUrl = started.worker_wake_url;
+      let lastWakeAt = null;
+      if (shouldWakeWorker(wakeUrl, started.status, lastWakeAt)) {
+        wakeWorker(wakeUrl);
+        lastWakeAt = Date.now();
+      }
       let polls = 0;
       for (;;) {
         await sleep(POLL_MS, signal);
@@ -114,6 +122,10 @@ export function useCorrection({ audioFileId, accessToken }) {
         polls += 1;
         setPollCount(polls);
         if (job.status === "completed") break;
+        if (shouldWakeWorker(wakeUrl, job.status, lastWakeAt)) {
+          wakeWorker(wakeUrl);
+          lastWakeAt = Date.now();
+        }
         if (job.status === "failed" || job.status === "cancelled") {
           throw new Error(job.error_message || "El backend no pudo corregir el audio.");
         }

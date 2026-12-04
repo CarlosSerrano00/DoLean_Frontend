@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   buildCorrectionPayload,
+  describeQuality,
   describeCorrection,
   normalizeCorrectionSettings
 } from "./correctionSettings.js";
@@ -48,4 +49,10 @@ test("ajustes inválidos vuelven a los valores por defecto", () => {
   assert.equal(s.tonic, "C");
   assert.equal(s.engine, "");
   assert.match(describeCorrection({ retunePreset: "suave", humanize: 0.3 }), /suave · humanizar 30 %/);
+});
+
+test("describeQuality muestra el error final verificado por el servidor", () => {
+  assert.equal(describeQuality({ mean_abs_to_target_cents: 2.63, mean_abs_error_cents: 0.7 }), "error final 2,6 c");
+  assert.equal(describeQuality(null), "");
+  assert.equal(describeQuality({ notes_measured: 0 }), "");
 });

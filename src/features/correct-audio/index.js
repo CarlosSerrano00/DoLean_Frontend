@@ -14,6 +14,7 @@ export {
   TONICS,
   buildCorrectionPayload,
   describeCorrection,
+  describeQuality,
   estimateCorrectionSeconds,
   normalizeCorrectionSettings
 } from "./model/correctionSettings.js";

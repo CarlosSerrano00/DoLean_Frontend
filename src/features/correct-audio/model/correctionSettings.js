@@ -111,8 +111,15 @@ export function describeCorrection(settings) {
 }
 
 /** Estimación orientativa del tiempo de proceso (plan gratuito) para el mensaje de espera. */
+/** "Error final: 2,6 c" a partir de version.quality (verificación del servidor), o "". */
+export function describeQuality(quality) {
+  const value = Number(quality?.mean_abs_to_target_cents ?? quality?.mean_abs_error_cents);
+  if (!quality || !Number.isFinite(value)) return "";
+  return `error final ${value.toFixed(1).replace(".", ",")} c`;
+}
+
 export function estimateCorrectionSeconds(durationSeconds, engine = "psola") {
   const duration = Math.max(1, Number(durationSeconds) || 30);
-  const perSecond = engine === "praat" ? 0.6 : engine === "world" ? 0.5 : 0.2;
+  const perSecond = engine === "praat" ? 0.6 : engine === "world" ? 0.5 : 0.5;
   return Math.round(8 + duration * perSecond);
 }

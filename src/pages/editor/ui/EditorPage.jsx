@@ -24,6 +24,7 @@ import {
   buildCorrectionPayload,
   correctionLabel,
   describeCorrection,
+  describeQuality,
   listCorrectionEngines,
   loadCorrectionSettings,
   saveCorrectionSettings,
@@ -1027,7 +1028,7 @@ export function EditorPage() {
                     {correction.status === CORRECTION_STATUS.ERROR
                       ? correction.error
                       : correction.activeVersion
-                        ? `${correctionLabel(correction.activeVersion.correction_request_id) || `Versión ${String(correction.activeVersion.id).slice(0, 8)}`} · ${Math.round((correction.activeVersion.size_bytes || 0) / 1024)} KB · usa A/B para comparar.`
+                        ? `${correctionLabel(correction.activeVersion.correction_request_id) || `Versión ${String(correction.activeVersion.id).slice(0, 8)}`}${describeQuality(correction.activeVersion.quality) ? ` · ${describeQuality(correction.activeVersion.quality)}` : ""} · ${Math.round((correction.activeVersion.size_bytes || 0) / 1024)} KB · usa A/B para comparar.`
                         : "Selecciona B en el transporte para escuchar la versión corregida."}
                   </span>
                   {correction.notice && <span className="correction-notice">{correction.notice}</span>}

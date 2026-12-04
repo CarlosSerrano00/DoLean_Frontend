@@ -29,7 +29,26 @@ Prototipo navegable de la interfaz web para análisis y corrección de afinació
 
 El inicio de sesión y el registro se conectan con el backend en `VITE_API_BASE_URL`. Para desarrollo local, copia `.env.example` a `.env.local` (o configura `.env`) y establece `VITE_API_BASE_URL=http://localhost:8000`. Usa `http://localhost:5173` para abrir Vite, ya que el backend permite ese origen en CORS. Reinicia Vite cuando cambies variables de entorno.
 
-El backend requiere contraseñas de 8 a 128 caracteres para el registro. El nombre ingresado en el registro solo se conserva en `sessionStorage` durante la sesión actual; el contrato de registro recibe únicamente correo y contraseña. Los tokens de acceso y renovación también se guardan en `sessionStorage`.
+El backend requiere contraseñas de 8 a 128 caracteres. El nombre del registro se envía como `display_name` y se lee de `GET /users/me`. Los tokens de acceso y renovación se guardan en `sessionStorage`.
+
+## Funciones conectadas al backend actual
+
+Contrato completo en `Tesis_DoLean/docs/guia-clientes.md`.
+
+| Área | Qué hace el frontend | Endpoints |
+| --- | --- | --- |
+| Registro y verificación | Tras registrarse va a `/verify-email` con el correo escrito; el código de 6 dígitos se envía solo al completarse. El enlace del correo (`/verify-email?token=…`) verifica automáticamente. Reenvío con espera de 60 s | `register`, `verify-email`, `resend-verification` |
+| Inicio de sesión | 403 `email_not_verified` lleva a verificar; 429 `account_locked` muestra la espera de `Retry-After` y bloquea el botón; perfil real tras entrar | `login`, `GET /users/me` |
+| Recuperar contraseña | Por código (correo + 6 dígitos, validado con `verify-reset-code`) o por enlace (`/reset-password?token=…`) | `forgot-password`, `verify-reset-code`, `reset-password` |
+| Sesiones | Cerrar todas las sesiones desde Configuración | `logout-all` |
+| Almacenamiento | Barra de espacio usado (300 MB) en Inicio y Configuración | `GET /users/me/storage` |
+| Progreso | Promedio, mejor, tendencia, desvío medio, barras semanales y últimas grabaciones en Inicio | `GET /users/me/progress` |
+| Análisis | Puntuación 0–100 con etiqueta, tiempo afinado (±20 c), desvío medio, tonalidad; notas en solfeo, color por desvío y línea de altura real (`detected_midi`) en el piano roll. Si el navegador no tiene el `analysis_id`, se recupera desde el progreso | `GET /analyses/{id}` |
+| Tonalidad | Histograma de las 12 clases de altura, alternativas y nota objetivo por nota (escala detectada, cromática o elegida) | `GET /analyses/{id}/key` |
+| Corrección | Diálogo con modo automático (escala) o manual (notas del piano roll), intensidad, suavidad, velocidad de corrección (natural, suave, media, efecto Auto-Tune), humanizar y motor avanzado (PSOLA predeterminado). `nothing_to_correct` se muestra como aviso positivo; `engine_unavailable` reintenta con el predeterminado. Cada versión queda rotulada con sus ajustes | `GET /corrections/engines`, `POST /audio-files/{id}/corrections`, `/versions` |
+| Administración | Limpieza de mantenimiento visible solo con `role = admin` | `POST /admin/maintenance/cleanup` |
+
+Al abrir la app se hace un `GET /health` en segundo plano para despertar el servidor (plan gratuito de Render: ~50–60 s la primera vez).
 
 ## Navegación incluida
 

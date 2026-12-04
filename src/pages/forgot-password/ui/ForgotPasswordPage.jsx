@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { ArrowLeft, Mail, Send } from "lucide-react";
-import { NavLink } from "react-router-dom";
+import { NavLink, useNavigate } from "react-router-dom";
 import { requestPasswordReset } from "../../../features/authentication";
 import { AuthLayout } from "../../../widgets/auth-layout";
 import { Spinner } from "../../../shared/ui";
@@ -8,6 +8,7 @@ import { Spinner } from "../../../shared/ui";
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export function ForgotPasswordPage() {
+  const navigate = useNavigate();
   const [email, setEmail] = useState("");
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
@@ -24,9 +25,18 @@ export function ForgotPasswordPage() {
     setLoading(true);
     try {
       const response = await requestPasswordReset(email);
-      setMessage(response?.message || "Si el correo existe, recibirás instrucciones para restablecer tu contraseña.");
+      const cleanEmail = email.trim().toLowerCase();
+      setMessage(response?.message || "Si el correo existe, recibirás un código y un enlace para restablecer tu contraseña.");
+      navigate(`/reset-password?email=${encodeURIComponent(cleanEmail)}`, {
+        state: {
+          email: cleanEmail,
+          message: response?.message || "Si el correo existe, te enviamos un código de 6 dígitos (válido 30 minutos)."
+        }
+      });
     } catch (requestError) {
-      setError(requestError.message || "No fue posible solicitar la recuperación.");
+      setError(requestError.status === 429
+        ? "Ya pediste un código hace poco. Espera un minuto antes de pedir otro."
+        : requestError.message || "No fue posible solicitar la recuperación.");
     } finally {
       setLoading(false);
     }
@@ -37,7 +47,7 @@ export function ForgotPasswordPage() {
       <div className="auth-heading">
         <span className="auth-kicker">RECUPERAR ACCESO</span>
         <h2>¿Olvidaste tu contraseña?</h2>
-        <p>Te enviaremos un enlace para crear una nueva. Por seguridad, la respuesta es la misma exista o no la cuenta.</p>
+        <p>Te enviaremos un código de 6 dígitos y un enlace para crear una nueva. Por seguridad, la respuesta es la misma exista o no la cuenta.</p>
       </div>
 
       <form className="form-stack" onSubmit={submit} aria-busy={loading}>
@@ -61,12 +71,12 @@ export function ForgotPasswordPage() {
         {error && <div className="form-error" role="alert">{error}</div>}
 
         <button className="btn btn-primary btn-wide auth-submit" type="submit" disabled={loading}>
-          {loading ? <><Spinner label="Enviando" /> Enviando…</> : <>Enviar enlace <Send size={15} /></>}
+          {loading ? <><Spinner label="Enviando" /> Enviando…</> : <>Enviar código <Send size={15} /></>}
         </button>
       </form>
 
       <div className="auth-switch">
-        <NavLink to="/reset-password">Ya tengo un token</NavLink> · <NavLink to="/login"><ArrowLeft size={13} /> Volver a iniciar sesión</NavLink>
+        <NavLink to="/reset-password">Ya tengo un código</NavLink> · <NavLink to="/login"><ArrowLeft size={13} /> Volver a iniciar sesión</NavLink>
       </div>
     </AuthLayout>
   );

@@ -17,7 +17,18 @@ import {
   splitNoteAt
 } from "../../../entities/note";
 import { useAnalysis } from "../../../features/analyze-audio";
-import { CORRECTION_STATUS, buildCorrectionEdits, useCorrection } from "../../../features/correct-audio";
+import {
+  CORRECTION_STATUS,
+  CorrectionDialog,
+  buildCorrectionEdits,
+  buildCorrectionPayload,
+  correctionLabel,
+  describeCorrection,
+  listCorrectionEngines,
+  loadCorrectionSettings,
+  saveCorrectionSettings,
+  useCorrection
+} from "../../../features/correct-audio";
 import {
   deleteAudioFile,
   downloadProjectAudio,
@@ -90,6 +101,8 @@ export function EditorPage() {
   const [uploading, setUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
   const [showPitchTrack, setShowPitchTrack] = useState(false);
+  const [correctionDialogOpen, setCorrectionDialogOpen] = useState(false);
+  const [engines, setEngines] = useState(null);
 
   const audioImport = useAudioImport();
   const fileInputRef = useRef(null);
@@ -458,36 +471,66 @@ export function EditorPage() {
     if (abMode === "corregido" && !correction.correctedAsset && !correction.isBusy) setAbMode("original");
   }, [abMode, correction.correctedAsset, correction.isBusy]);
 
-  async function handleApplyCorrection() {
+  useEffect(() => {
+    if (isDemoProject || !session?.accessToken) return undefined;
+    const controller = new AbortController();
+    listCorrectionEngines(session.accessToken, { signal: controller.signal })
+      .then(setEngines)
+      .catch(() => {});
+    return () => controller.abort();
+  }, [isDemoProject, session?.accessToken]);
+
+  const correctionPreview = useMemo(() => buildCorrectionEdits(notes), [notes]);
+
+  function handleApplyCorrection() {
     if (!selectedAudioId || !analysis.analysisId || analysis.status !== ANALYSIS_STATUS.COMPLETED) {
       showToast("Analiza el audio antes de corregir la afinación.", { title: "Falta el análisis", tone: "warning" });
       return;
     }
-    const {
+    setCorrectionDialogOpen(true);
+  }
+
+  async function runCorrection(settings) {
+    setCorrectionDialogOpen(false);
+    saveCorrectionSettings(settings);
+    let edits = [];
+    const localNotesNotice = [];
+    if (settings.mode === "manual") {
+      const built = buildCorrectionEdits(notesRef.current);
+      edits = built.edits;
+      if (edits.length === 0) {
+        showToast("No hay notas del análisis con tono detectable para corregir.", { title: "Sin notas", tone: "warning" });
+        return;
+      }
+      if (built.unbackedSplits > 0) localNotesNotice.push(`${built.unbackedSplits} segmento(s) dividido(s)`);
+      if (built.timingEdited > 0) localNotesNotice.push(`${built.timingEdited} ajuste(s) de tiempo`);
+      if (built.driftEdited > 0) localNotesNotice.push(`${built.driftEdited} estabilización(es) de deriva`);
+      if (built.truncated) localNotesNotice.push("solo se envían las primeras 64 notas");
+    }
+    const payload = buildCorrectionPayload({
+      analysisId: analysis.analysisId,
+      settings,
       edits,
-      mode,
-      truncated,
-      unbackedSplits,
-      timingEdited,
-      driftEdited
-    } = buildCorrectionEdits(notesRef.current);
-    if (edits.length === 0) {
-      showToast("No hay notas del análisis con tono detectable para corregir.", { title: "Sin notas", tone: "warning" });
+      defaultEngine: engines?.default || "psola"
+    });
+    const label = describeCorrection(settings);
+    const scopeSuffix = localNotesNotice.length
+      ? ` Nota: ${localNotesNotice.join(", ")}; el backend corrige los segmentos originales del análisis.`
+      : "";
+    showToast(`${label}.${scopeSuffix}`, {
+      title: "Corrección solicitada",
+      tone: "info",
+      duration: localNotesNotice.length ? 6800 : 4200
+    });
+    const result = await correction.apply(payload, { label });
+    if (result?.nothingToCorrect) {
+      showToast(result.message || "Ya está afinado con esa escala: no hay nada que corregir.", {
+        title: "¡Ya está afinado!",
+        tone: "success"
+      });
       return;
     }
-    const localNotesNotice = [];
-    if (unbackedSplits > 0) localNotesNotice.push(`${unbackedSplits} segmento(s) dividido(s)`);
-    if (timingEdited > 0) localNotesNotice.push(`${timingEdited} ajuste(s) de tiempo`);
-    if (driftEdited > 0) localNotesNotice.push(`${driftEdited} estabilización(es) de deriva`);
-    const scopeSuffix = localNotesNotice.length
-      ? ` Nota: ${localNotesNotice.join(", ")} son locales; el backend aplica desplazamiento tonal por segmento original.`
-      : "";
-    showToast(
-      `${edits.length} nota(s) ${mode === "edited" ? "editadas" : "llevadas a su semitono más cercano"}${truncated ? " (máximo 64 por solicitud)" : ""}. El servidor puede tardar unos minutos.${scopeSuffix}`,
-      { title: "Corrección solicitada", tone: "info", duration: localNotesNotice.length ? 6800 : 5000 }
-    );
-    const asset = await correction.apply({ analysisId: analysis.analysisId, edits });
-    if (asset) {
+    if (result) {
       pendingSeekRef.current = playback.currentTime;
       setAbMode("corregido");
       showToast("La versión corregida está lista. Alterna A/B para comparar.", { title: "Corrección completada", tone: "success" });
@@ -802,7 +845,7 @@ export function EditorPage() {
     analysisHint = "El backend completó el análisis, pero no detectó notas vocales en este audio.";
   } else if (analysis.status === ANALYSIS_STATUS.CANCELLED) {
     analysisHint =
-      "Se detuvieron el polling y las solicitudes de este navegador. El backend puede continuar un trabajo ya aceptado; reanudarlo sin una referencia local requiere el endpoint G1.";
+      "Se detuvieron el polling y las solicitudes de este navegador. El backend puede continuar un trabajo ya aceptado; al volver a abrir el audio se recupera su resultado.";
   } else {
     analysisHint = analysis.error || "No fue posible obtener el análisis.";
   }
@@ -957,7 +1000,7 @@ export function EditorPage() {
                     title="Genera en el backend una versión con la afinación corregida"
                   >
                     {correction.isBusy ? <RefreshCw size={13} className="analysis-spin" /> : <Wand2 size={13} />}
-                    {correction.isBusy ? "Corrigiendo…" : "Aplicar corrección"}
+                    {correction.isBusy ? "Corrigiendo…" : "Corregir afinación…"}
                   </button>
                   {correction.isBusy && (
                     <button type="button" className="btn btn-ghost btn-sm" onClick={correction.cancel}>
@@ -974,7 +1017,7 @@ export function EditorPage() {
                 <div className="editor-analysis-copy">
                   <strong>
                     {correction.status === CORRECTION_STATUS.REQUESTING && "Solicitando corrección…"}
-                    {correction.status === CORRECTION_STATUS.PROCESSING && `Corrigiendo en el backend… (consulta ${correction.pollCount})`}
+                    {correction.status === CORRECTION_STATUS.PROCESSING && `Corrigiendo en el servidor… ${correction.startedAt ? `${Math.max(0, Math.round((Date.now() - correction.startedAt) / 1000))} s` : ""}`}
                     {correction.status === CORRECTION_STATUS.LOADING && "Descargando versión corregida…"}
                     {correction.status === CORRECTION_STATUS.READY && "Versión corregida lista"}
                     {correction.status === CORRECTION_STATUS.ERROR && "Error en la corrección"}
@@ -984,9 +1027,10 @@ export function EditorPage() {
                     {correction.status === CORRECTION_STATUS.ERROR
                       ? correction.error
                       : correction.activeVersion
-                        ? `Versión ${String(correction.activeVersion.id).slice(0, 8)} · ${Math.round((correction.activeVersion.size_bytes || 0) / 1024)} KB · usa A/B para comparar.`
+                        ? `${correctionLabel(correction.activeVersion.correction_request_id) || `Versión ${String(correction.activeVersion.id).slice(0, 8)}`} · ${Math.round((correction.activeVersion.size_bytes || 0) / 1024)} KB · usa A/B para comparar.`
                         : "Selecciona B en el transporte para escuchar la versión corregida."}
                   </span>
+                  {correction.notice && <span className="correction-notice">{correction.notice}</span>}
                 </div>
                 {correction.versions.length > 0 && (
                   <label className="existing-audio-select">
@@ -1001,6 +1045,7 @@ export function EditorPage() {
                       {correction.versions.map((version) => (
                         <option key={version.id} value={version.id}>
                           {new Date(version.created_at).toLocaleString()}
+                          {correctionLabel(version.correction_request_id) ? ` · ${correctionLabel(version.correction_request_id)}` : ""}
                         </option>
                       ))}
                     </select>
@@ -1119,6 +1164,22 @@ export function EditorPage() {
         }}
       />
 
+      {correctionDialogOpen && (
+        <CorrectionDialog
+          initialSettings={{
+            ...loadCorrectionSettings(),
+            // Si el usuario editó notas en el piano roll, lo natural es corregir esas notas.
+            ...(correctionPreview.mode === "edited" ? { mode: "manual" } : {})
+          }}
+          engines={engines}
+          detectedKeyLabel={analysis.analysis?.keyLabel || ""}
+          manualCount={correctionPreview.edits.length}
+          editedCount={correctionPreview.mode === "edited" ? correctionPreview.edits.length : 0}
+          durationSeconds={audioAsset?.duration || analysisDuration}
+          onCancel={() => setCorrectionDialogOpen(false)}
+          onSubmit={runCorrection}
+        />
+      )}
       <Toast {...(toast || {})} onClose={dismissToast} />
     </div>
   );

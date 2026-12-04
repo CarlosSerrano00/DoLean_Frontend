@@ -5,17 +5,25 @@ import {
   CheckCircle2,
   Clock3,
   FolderOpen,
+  Gauge,
+  KeyRound,
   Music2,
   Pencil,
   RefreshCw,
+  Target,
   X
 } from "lucide-react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import {
   ANALYSIS_STATUS,
   buildPitchSegments,
-  isAnalysisError
+  centsTone,
+  isAnalysisError,
+  noteNameToSolfeo,
+  scoreTone
 } from "../../../entities/analysis";
+import { useAnalysisKey } from "../../../features/analyze-audio";
+import { TONICS } from "../../../features/correct-audio/model/correctionSettings.js";
 import { pitchRows as defaultPitchRows } from "../../../entities/note";
 import { seedProjects, useProjects } from "../../../entities/project";
 import { useSession } from "../../../entities/user";
@@ -76,6 +84,15 @@ export function AnalysisPage() {
   }, [notes]);
 
   const selectedNote = notes.find((note) => String(note.id) === String(selectedId)) || null;
+  const [keyScale, setKeyScale] = useState({ scale: "detected", tonic: "C", mode: "major" });
+  const keyInfo = useAnalysisKey({
+    analysisId: analysis.analysisId,
+    accessToken: session?.accessToken,
+    ...keyScale,
+    enabled: analysis.status === ANALYSIS_STATUS.COMPLETED
+  });
+  const suggestions = keyInfo.data?.suggestionsByNote || {};
+  const result = analysis.analysis;
   const metrics = useMemo(() => buildMetrics(notes, timelineDuration), [notes, timelineDuration]);
   const statusError = isAnalysisError(analysis.status);
   const statusTone = analysis.isBusy
@@ -121,7 +138,7 @@ export function AnalysisPage() {
   } else if (analysis.status === ANALYSIS_STATUS.CANCELLED) {
     statusTitle = "Consulta cancelada";
     statusDetail =
-      "Se detuvieron el polling y las solicitudes de este navegador. El backend puede continuar un trabajo ya aceptado; reanudarlo sin una referencia local requiere el endpoint G1.";
+      "Se detuvieron el polling y las solicitudes de este navegador. El backend puede continuar un trabajo ya aceptado; al volver a abrir el audio se recupera su resultado.";
   } else if (statusError) {
     statusTitle = analysis.statusLabel;
     statusDetail = analysis.error || "No fue posible obtener el análisis.";
@@ -320,30 +337,39 @@ export function AnalysisPage() {
 
           <div className="metric-grid">
             <Metric
-              label="Notas detectadas"
-              value={analysis.analysis ? String(notes.length) : "—"}
-              note={analysis.analysis ? "Segmentos devueltos por el backend" : "Sin análisis ejecutado"}
-              icon={Music2}
+              label="Puntuación"
+              value={Number.isFinite(result?.tuningScore) ? Math.round(result.tuningScore) : "—"}
+              suffix={Number.isFinite(result?.tuningScore) ? "/ 100" : ""}
+              note={result?.scoreLabel
+                ? `${result.scoreLabel}${result.scoredNotes !== null ? ` · ${result.scoredNotes} nota(s) puntuadas` : ""}`
+                : result ? `${notes.length} nota(s) detectadas` : "Sin análisis ejecutado"}
+              icon={Gauge}
+              tone={scoreTone(result?.tuningScore)}
             />
             <Metric
-              label="Desviación media"
-              value={metrics.averageCents === null ? "—" : `±${metrics.averageCents.toFixed(1)}`}
-              suffix={metrics.averageCents === null ? "" : "cents"}
-              note={metrics.centsCount ? `${metrics.centsCount} notas con cents` : "Sin datos de desviación"}
+              label="Tiempo afinado"
+              value={Number.isFinite(result?.inTuneRatio) ? Math.round(result.inTuneRatio * 100) : "—"}
+              suffix={Number.isFinite(result?.inTuneRatio) ? "%" : ""}
+              note="Tiempo cantado dentro de ±20 cents"
+              icon={Target}
+            />
+            <Metric
+              label="Desvío medio"
+              value={Number.isFinite(result?.meanAbsCents)
+                ? result.meanAbsCents.toFixed(1)
+                : metrics.averageCents === null ? "—" : metrics.averageCents.toFixed(1)}
+              suffix={Number.isFinite(result?.meanAbsCents) || metrics.averageCents !== null ? "cents" : ""}
+              note={metrics.centsCount ? `${metrics.cleanNotes} de ${metrics.centsCount} notas dentro de ±10 c` : "Sin datos de desviación"}
               icon={Activity}
             />
             <Metric
-              label="Frecuencia media"
-              value={metrics.averageFrequency === null ? "—" : metrics.averageFrequency.toFixed(1)}
-              suffix={metrics.averageFrequency === null ? "" : "Hz"}
-              note={metrics.frequencyCount ? `${metrics.frequencyCount} notas con F0` : "Sin datos de frecuencia"}
-              icon={Activity}
-            />
-            <Metric
-              label="Duración analizada"
-              value={hasVisualData ? formatTime(timelineDuration) : "—"}
-              note={analysis.analysis?.sampleRate ? `${analysis.analysis.sampleRate} Hz` : "Según audio y metadatos"}
-              icon={Clock3}
+              label="Tonalidad"
+              value={result?.keyLabel || keyInfo.data?.detected?.label || "—"}
+              note={Number.isFinite(result?.keyConfidence)
+                ? `Confianza ${Math.round(result.keyConfidence * 100)} %`
+                : result ? "No concluyente" : "Sin análisis ejecutado"}
+              icon={KeyRound}
+              small
             />
           </div>
 
@@ -354,6 +380,7 @@ export function AnalysisPage() {
                 <h2>Forma de onda, F0 y piano roll</h2>
                 <p>
                   {metrics.cleanNotes} de {notes.length} notas dentro de ±10 cents.
+                  {Number.isFinite(result?.inTuneRatio) ? ` ${Math.round(result.inTuneRatio * 100)} % del tiempo dentro de ±20 cents.` : ""}
                   {metrics.averageConfidence !== null
                     ? ` Confianza media ${Math.round(metrics.averageConfidence * 100)} %.`
                     : ""}
@@ -425,6 +452,14 @@ export function AnalysisPage() {
             />
           )}
 
+          {analysis.status === ANALYSIS_STATUS.COMPLETED && (
+            <KeyPanel
+              keyInfo={keyInfo}
+              keyScale={keyScale}
+              onChange={setKeyScale}
+            />
+          )}
+
           <div className="analysis-results-grid">
             <div className="panel-card note-table-card">
               <div className="panel-heading">
@@ -444,6 +479,7 @@ export function AnalysisPage() {
                       <th scope="col">Duración</th>
                       <th scope="col">Frecuencia</th>
                       <th scope="col">Desviación</th>
+                      <th scope="col">Objetivo</th>
                       <th scope="col">Confianza</th>
                       <th scope="col">Estado</th>
                     </tr>
@@ -451,13 +487,15 @@ export function AnalysisPage() {
                   <tbody>
                     {!notes.length ? (
                       <tr>
-                        <td colSpan={8} className="analysis-table-empty">
+                        <td colSpan={9} className="analysis-table-empty">
                           {pianoEmptyMessage}
                         </td>
                       </tr>
                     ) : notes.map((note) => {
                       const hasCents = Number.isFinite(note.cents);
-                      const inTune = hasCents && Math.abs(note.cents) <= 10;
+                      const tone = centsTone(note.cents);
+                      const inTune = hasCents && Math.abs(note.cents) <= 20;
+                      const suggestion = suggestions[String(note.id)];
                       return (
                         <tr
                           key={note.id}
@@ -472,15 +510,31 @@ export function AnalysisPage() {
                           }}
                           aria-selected={String(selectedId) === String(note.id)}
                         >
-                          <td><strong>{note.pitch}</strong></td>
+                          <td>
+                            <strong>{noteNameToSolfeo(note.pitch)}</strong>{" "}
+                            <span className="muted mono">{note.pitch}</span>
+                          </td>
                           <td className="mono">{formatTimePrecise(note.start)}</td>
                           <td className="mono">{formatTimePrecise(note.end)}</td>
                           <td className="mono">{note.duration.toFixed(2)} s</td>
                           <td className="mono">
                             {Number.isFinite(note.frequencyHz) ? formatFrequency(note.frequencyHz) : "—"}
                           </td>
-                          <td className={`mono ${!hasCents ? "" : inTune ? "text-success" : "text-warning"}`}>
+                          <td className={`mono cents-tone tone-${tone}`}>
                             {hasCents ? `${formatCents(note.cents)} cents` : "—"}
+                          </td>
+                          <td className="mono">
+                            {suggestion
+                              ? (
+                                <span title={suggestion.inScale ? "En la escala" : "Fuera de la escala usada"}>
+                                  {noteNameToSolfeo(suggestion.targetNote)}
+                                  {Number.isFinite(suggestion.shiftCents) && Math.abs(suggestion.shiftCents) >= 0.5
+                                    ? ` (${formatCents(suggestion.shiftCents)} c)`
+                                    : ""}
+                                  {!suggestion.inScale && <span className="text-warning"> *</span>}
+                                </span>
+                              )
+                              : "—"}
                           </td>
                           <td className="mono">
                             {Number.isFinite(note.confidence) ? `${Math.round(note.confidence * 100)} %` : "—"}
@@ -491,7 +545,7 @@ export function AnalysisPage() {
                             ) : (
                               <span className={`mini-status ${inTune ? "is-ok" : "is-attention"}`}>
                                 {inTune ? <CheckCircle2 size={12} /> : <Activity size={12} />}
-                                {inTune ? "Aceptable" : "Revisar"}
+                                {Math.abs(note.cents) <= 10 ? "Afinada" : inTune ? "Aceptable" : "Revisar"}
                               </span>
                             )}
                           </td>
@@ -522,9 +576,9 @@ export function AnalysisPage() {
                 La forma de onda se calcula localmente a partir del audio descargado del backend.
                 La trayectoria F0 dibuja una línea plana por cada segmento porque la API entrega una
                 frecuencia mediana por nota, no una curva por frame. No se interpolan valores ausentes.
-                La recuperación de análisis anteriores en otros navegadores requiere el endpoint G1 y
-                la curva F0 continua requiere el endpoint G2, documentados en
-                <code> docs/sprint-3-backend-requirements.md</code>.
+                Los análisis hechos en otro navegador se recuperan desde tu progreso
+                (<code>/users/me/progress</code>). La curva F0 continua requiere el endpoint G2,
+                documentado en <code> docs/sprint-3-backend-requirements.md</code>.
               </p>
             </div>
           </div>
@@ -534,9 +588,72 @@ export function AnalysisPage() {
   );
 }
 
-function Metric({ label, value, suffix, note, icon: Icon }) {
+const SOLFEO_TONIC = (name) => noteNameToSolfeo(name);
+
+function KeyPanel({ keyInfo, keyScale, onChange }) {
+  const data = keyInfo.data;
+  const scaleSet = new Set(data?.used?.scale || []);
+  const maxWeight = Math.max(0.0001, ...(data?.histogram || []).map((item) => item.weight));
   return (
-    <div className="metric-card">
+    <div className="panel-card key-panel">
+      <div className="panel-heading">
+        <div>
+          <h2>Tonalidad y notas objetivo</h2>
+          <p>
+            {data?.detected
+              ? `Detectada: ${data.detected.label} (${Math.round((data.detected.confidence || 0) * 100)} %)`
+              : keyInfo.status === "loading" ? "Consultando tonalidad…" : "Tonalidad no concluyente."}
+            {data?.alternatives?.length ? ` · también podría ser ${data.alternatives.slice(0, 2).map((item) => item.label).join(" o ")}` : ""}
+          </p>
+        </div>
+        <div className="key-panel-controls">
+          <select
+            className="plain-input"
+            value={keyScale.scale}
+            onChange={(event) => onChange({ ...keyScale, scale: event.target.value })}
+            aria-label="Escala para las notas objetivo"
+          >
+            <option value="detected">Tonalidad detectada</option>
+            <option value="chromatic">Cromática</option>
+            <option value="custom">Elegir tonalidad</option>
+          </select>
+          {keyScale.scale === "custom" && (
+            <>
+              <select className="plain-input" value={keyScale.tonic} onChange={(event) => onChange({ ...keyScale, tonic: event.target.value })} aria-label="Tónica">
+                {TONICS.map((tonic) => <option key={tonic} value={tonic}>{SOLFEO_TONIC(tonic)}</option>)}
+              </select>
+              <select className="plain-input" value={keyScale.mode} onChange={(event) => onChange({ ...keyScale, mode: event.target.value })} aria-label="Modo">
+                <option value="major">Mayor</option>
+                <option value="minor">Menor</option>
+              </select>
+            </>
+          )}
+        </div>
+      </div>
+      {keyInfo.status === "error" && <div className="form-error" role="alert">{keyInfo.error}</div>}
+      {data?.histogram?.length > 0 && (
+        <div className="key-histogram" role="img" aria-label="Tiempo cantado en cada clase de altura">
+          {data.histogram.map((item) => (
+            <div key={item.pitchClass} className={`key-bar ${scaleSet.has(item.pitchClass) ? "in-scale" : ""}`}>
+              <span className="key-bar-fill" style={{ height: `${Math.max(2, (item.weight / maxWeight) * 100)}%` }} />
+              <span className="key-bar-label">{SOLFEO_TONIC(item.pitchClass)}</span>
+              <span className="key-bar-value mono">{Math.round(item.weight * 100)}%</span>
+            </div>
+          ))}
+        </div>
+      )}
+      <p className="field-hint">
+        {data?.used
+          ? `Barras resaltadas: notas de ${data.used.label}. La columna «Objetivo» muestra a qué nota llevaría la corrección.`
+          : "Escala cromática: cada nota va a su semitono más cercano."}
+      </p>
+    </div>
+  );
+}
+
+function Metric({ label, value, suffix, note, icon: Icon, tone, small = false }) {
+  return (
+    <div className={`metric-card ${tone ? `score-tone-${tone}` : ""} ${small ? "metric-small" : ""}`}>
       <div className="metric-top">
         <span>{label}</span>
         <span className="metric-icon"><Icon size={16} /></span>

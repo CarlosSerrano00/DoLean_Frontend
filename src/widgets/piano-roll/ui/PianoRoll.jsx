@@ -269,6 +269,9 @@ export function PianoRoll({
               ? ` · ${note.frequencyHz.toFixed(2)} Hz`
               : "";
             const end = Number.isFinite(note.end) ? note.end : note.start + note.duration;
+            const hasCents = Number.isFinite(note.cents);
+            const absCents = hasCents ? Math.abs(note.cents) : null;
+            const tone = absCents === null ? "unknown" : absCents <= 10 ? "great" : absCents <= 20 ? "good" : absCents <= 35 ? "fair" : "poor";
 
             return (
               <div
@@ -277,7 +280,7 @@ export function PianoRoll({
                   note.corrected ? "note-corrected" : ""
                 } ${draggingId === note.id ? "is-dragging" : ""} ${
                   readOnly ? "is-readonly" : ""
-                }`}
+                } tone-${note.corrected ? "great" : tone}`}
                 role="button"
                 tabIndex={0}
                 aria-pressed={selectedId === note.id}
@@ -292,6 +295,15 @@ export function PianoRoll({
                 onFocus={() => onSelect?.(note.id)}
                 title={`${note.pitch} · ${centsText}${frequencyText} · ${formatTime(note.start)}–${formatTime(end)}`}
               >
+                {hasCents && !note.corrected && (
+                  // Altura real (detected_midi): la fila es el semitono más cercano y la
+                  // línea marca cuánto se desvía, en fracción de fila (100 cents = 1 fila).
+                  <span
+                    className="note-real-pitch"
+                    aria-hidden="true"
+                    style={{ top: `calc(50% - ${(Math.max(-50, Math.min(50, note.cents)) / 100).toFixed(3)} * var(--row-h))` }}
+                  />
+                )}
                 <span className="note-pitch">{note.pitch}</span>
                 <span className={`note-cents mono ${note.corrected ? "is-clean" : ""}`}>
                   {Number.isFinite(note.cents) ? formatCents(note.cents) : "—"}

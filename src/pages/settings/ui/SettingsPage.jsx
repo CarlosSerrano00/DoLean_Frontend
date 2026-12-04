@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Activity, Check, Database, KeyRound, RefreshCw, Save, UserCircle, Waves, X } from "lucide-react";
-import { changePassword, getProfile, updateProfile, useSession } from "../../../entities/user";
-import { validatePasswordChange } from "../../../features/authentication";
+import { Activity, Check, Database, KeyRound, LogOut, RefreshCw, Save, ShieldCheck, Trash2, UserCircle, Waves, X } from "lucide-react";
+import { changePassword, getProfile, runMaintenanceCleanup, updateProfile, useSession } from "../../../entities/user";
+import { applyProfile, logoutAllSessions, validatePasswordChange } from "../../../features/authentication";
+import { ENGINE_INFO, listCorrectionEngines } from "../../../features/correct-audio";
+import { StorageMeter, useStorageUsage } from "../../../widgets/storage-meter";
+import { formatFileSize } from "../../../shared/lib/format";
 import { API_BASE_URL } from "../../../shared/api/config";
 import { getApiHealth, getApiReadiness } from "../../../shared/api/systemApi";
 import { useToast } from "../../../shared/lib/hooks/useToast";
@@ -11,7 +14,11 @@ import { Spinner, Toast } from "../../../shared/ui";
 const CHECK_LABELS = { postgresql: "PostgreSQL", redis: "Redis (cola)", minio: "Almacenamiento de audio", mailpit: "Correo" };
 
 export function SettingsPage() {
-  const { user, setUser, session, clearSession, setSessionNotice } = useSession();
+  const { user, setUser, session, setSession, clearSession, setSessionNotice } = useSession();
+  const storage = useStorageUsage();
+  const [engines, setEngines] = useState({ loading: true, data: null, error: "" });
+  const [closingAll, setClosingAll] = useState(false);
+  const [cleaning, setCleaning] = useState(false);
   const navigate = useNavigate();
   const { toast, showToast, dismissToast } = useToast();
 
@@ -34,6 +41,7 @@ export function SettingsPage() {
     getProfile(session.accessToken, { signal: controller.signal })
       .then((data) => {
         setProfile(data);
+        setSession((current) => applyProfile(current, data));
         setDisplayName(data.display_name || user?.name || "");
         setBio(data.bio || "");
       })
@@ -56,6 +64,55 @@ export function SettingsPage() {
   }, []);
 
   useEffect(() => { checkBackend(); }, [checkBackend]);
+
+  useEffect(() => {
+    if (!session?.accessToken) return undefined;
+    const controller = new AbortController();
+    listCorrectionEngines(session.accessToken, { signal: controller.signal })
+      .then((data) => setEngines({ loading: false, data, error: "" }))
+      .catch((error) => {
+        if (error?.name !== "AbortError") setEngines({ loading: false, data: null, error: error.message });
+      });
+    return () => controller.abort();
+  }, [session?.accessToken]);
+
+  async function closeAllSessions() {
+    if (closingAll) return;
+    if (!window.confirm("Se cerrará la sesión en todos tus dispositivos, incluido este. ¿Continuar?")) return;
+    setClosingAll(true);
+    try {
+      await logoutAllSessions(session.accessToken);
+    } catch (error) {
+      if (error?.status !== 401) {
+        showToast(error.message, { title: "No se pudieron cerrar las sesiones", tone: "error" });
+        setClosingAll(false);
+        return;
+      }
+    }
+    setSessionNotice("");
+    clearSession();
+    navigate("/login", { replace: true, state: { message: "Cerraste la sesión en todos tus dispositivos." } });
+  }
+
+  async function cleanup() {
+    if (cleaning) return;
+    if (!window.confirm("Se borrarán trabajos, tokens vencidos y archivos huérfanos del almacenamiento. ¿Continuar?")) return;
+    setCleaning(true);
+    try {
+      const result = await runMaintenanceCleanup(session.accessToken);
+      const freed = result?.orphan_bytes_freed ?? result?.report?.orphan_bytes_freed;
+      showToast(
+        freed !== undefined ? `Limpieza terminada · ${formatFileSize(freed)} liberados.` : "Limpieza de mantenimiento terminada.",
+        { title: "Mantenimiento", tone: "success" }
+      );
+      storage.reload();
+    } catch (error) {
+      showToast(error.status === 403 ? "Solo los administradores pueden ejecutar la limpieza." : error.message,
+        { title: "No se pudo limpiar", tone: "error" });
+    } finally {
+      setCleaning(false);
+    }
+  }
 
   async function submitProfile(event) {
     event.preventDefault();
@@ -173,6 +230,19 @@ export function SettingsPage() {
               </button>
             </form>
           </div>
+
+          <div className="panel-card settings-card">
+            <div className="panel-heading">
+              <div>
+                <h2>Sesiones</h2>
+                <p>Cierra la sesión en todos los dispositivos donde hayas entrado.</p>
+              </div>
+              <ShieldCheck size={19} />
+            </div>
+            <button type="button" className="btn btn-secondary" onClick={closeAllSessions} disabled={closingAll}>
+              {closingAll ? <Spinner label="Cerrando" /> : <LogOut size={15} />} Cerrar todas las sesiones
+            </button>
+          </div>
         </div>
 
         <div className="settings-column">
@@ -219,8 +289,21 @@ export function SettingsPage() {
             <dl className="settings-list">
               <div><dt>Decodificación</dt><dd className="text-success"><Check size={13} /> Web Audio API</dd></div>
               <div><dt>Grabación</dt><dd className="text-success"><Check size={13} /> MediaRecorder</dd></div>
-              <div><dt>Análisis de afinación</dt><dd className="text-success"><Check size={13} /> Backend (pYIN)</dd></div>
+              <div><dt>Análisis de afinación</dt><dd className="text-success"><Check size={13} /> Backend (pYIN) · puntuación y tonalidad</dd></div>
               <div><dt>Corrección de afinación</dt><dd className="text-success"><Check size={13} /> Backend · versiones WAV</dd></div>
+              {engines.loading && <div><dt>Motores de corrección</dt><dd className="muted">Consultando…</dd></div>}
+              {engines.error && <div><dt>Motores de corrección</dt><dd className="text-warning">{engines.error}</dd></div>}
+              {engines.data && Object.keys(ENGINE_INFO).map((name) => {
+                const available = (engines.data.available || []).includes(name);
+                return (
+                  <div key={name}>
+                    <dt>{ENGINE_INFO[name].label}{engines.data.default === name ? " · predeterminado" : ""}</dt>
+                    <dd className={available ? "text-success" : "text-warning"}>
+                      {available ? <Check size={13} /> : <X size={13} />} {available ? ENGINE_INFO[name].hint : "No disponible en el servidor"}
+                    </dd>
+                  </div>
+                );
+              })}
             </dl>
           </div>
 
@@ -232,12 +315,18 @@ export function SettingsPage() {
               </div>
               <Database size={19} />
             </div>
+            <StorageMeter usage={storage} />
             <dl className="settings-list">
               <div><dt>Proyectos, audios y versiones</dt><dd>Backend</dd></div>
               <div><dt>Ediciones de notas sin aplicar</dt><dd className="mono">localStorage</dd></div>
               <div><dt>Tokens de autenticación</dt><dd className="mono">sessionStorage</dd></div>
               <div><dt>Referencia</dt><dd className="mono">A4 · 440 Hz</dd></div>
             </dl>
+            {(profile?.role || user?.role) === "admin" && (
+              <button type="button" className="btn btn-secondary" onClick={cleanup} disabled={cleaning}>
+                {cleaning ? <Spinner label="Limpiando" /> : <Trash2 size={15} />} Limpieza de mantenimiento (admin)
+              </button>
+            )}
           </div>
         </div>
       </div>

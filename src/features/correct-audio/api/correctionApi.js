@@ -4,18 +4,29 @@ import { request } from "../../../shared/api/httpClient.js";
 
 const enc = (value) => encodeURIComponent(String(value));
 
-/** POST /audio-files/{id}/corrections → { correction_request_id, job_id, status, status_url, worker_wake_url } */
-export function requestCorrection(audioFileId, { analysisId, edits }, accessToken) {
+/**
+ * POST /audio-files/{id}/corrections → 202 { correction_request_id, job_id, status, status_url, worker_wake_url }
+ * `payload` sale de buildCorrectionPayload: { analysis_id, edits | auto, strength, transition_ms,
+ * retune_speed_ms, humanize, engine?, output_format }.
+ */
+export function requestCorrection(audioFileId, payload, accessToken) {
   if (!audioFileId) return Promise.reject(new Error("Selecciona un audio antes de corregir."));
-  if (!analysisId) return Promise.reject(new Error("Analiza el audio antes de solicitar la corrección."));
-  if (!Array.isArray(edits) || edits.length === 0) {
+  if (!payload?.analysis_id) return Promise.reject(new Error("Analiza el audio antes de solicitar la corrección."));
+  const hasEdits = Array.isArray(payload.edits) && payload.edits.length > 0;
+  if (!hasEdits && !payload.auto) {
     return Promise.reject(new Error("No hay notas con tono detectable para corregir."));
   }
   return request(`api/v1/audio-files/${enc(audioFileId)}/corrections`, {
     method: "POST",
     accessToken,
-    body: JSON.stringify({ analysis_id: analysisId, edits, output_format: "wav" })
+    timeoutMs: 70_000,
+    body: JSON.stringify(payload)
   });
+}
+
+/** GET /corrections/engines → { default, available } */
+export function listCorrectionEngines(accessToken, options = {}) {
+  return request("api/v1/corrections/engines", { accessToken, timeoutMs: 70_000, ...options });
 }
 
 export const WORKER_WAKE_INTERVAL_MS = 20_000;

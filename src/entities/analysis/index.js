@@ -1,6 +1,8 @@
 export {
+  findLatestAnalysisForAudio,
   getAnalysis,
   getAnalysisJob,
+  getAnalysisKey,
   listAnalysisNotes,
   startAudioAnalysis
 } from "./api/analysisApi.js";
@@ -10,8 +12,10 @@ export {
   mapAnalysisNotes,
   mapAnalysisNotesResponse,
   mapAnalysisResponse,
+  mapKeyResponse,
   mapNoteSegment
 } from "./api/analysisMapper.js";
+export { centsTone, noteNameToSolfeo, scoreTone } from "./model/scoring.js";
 export { analysisRepository } from "./api/analysisRepository.js";
 export {
   ANALYSIS_BUSY_STATUSES,

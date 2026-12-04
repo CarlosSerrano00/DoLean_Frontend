@@ -27,3 +27,25 @@ export function changePassword(accessToken, { currentPassword, newPassword }) {
     body: JSON.stringify({ current_password: currentPassword, new_password: newPassword })
   });
 }
+
+/** GET /users/me/storage → { used_bytes, quota_bytes, available_bytes, percent, audio_files, versions } */
+export function getStorageUsage(accessToken, options = {}) {
+  return request(`${ME_PATH}/storage`, { accessToken, ...options });
+}
+
+/** GET /users/me/progress → { summary, weekly, items } */
+export function getProgress(accessToken, { projectId, days, limit = 50, ...options } = {}) {
+  const query = new URLSearchParams({ limit: String(limit) });
+  if (days) query.set("days", String(days));
+  if (projectId) query.set("project_id", String(projectId));
+  return request(`${ME_PATH}/progress?${query.toString()}`, { accessToken, ...options });
+}
+
+/** POST /admin/maintenance/cleanup (solo role=admin; el resto recibe 403). */
+export function runMaintenanceCleanup(accessToken, { includeStorage = true } = {}) {
+  return request(`api/v1/admin/maintenance/cleanup?include_storage=${includeStorage ? "true" : "false"}`, {
+    method: "POST",
+    accessToken,
+    timeoutMs: 120_000
+  });
+}

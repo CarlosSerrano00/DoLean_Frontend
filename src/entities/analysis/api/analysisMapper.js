@@ -216,10 +216,25 @@ export function mapAnalysisResponse(payload) {
   const durationSeconds = toFiniteNumber(payload.duration_seconds);
   const sampleRate = toFiniteNumber(payload.sample_rate);
 
+  const score = toFiniteNumber(payload.tuning_score);
+  const meanAbsCents = toFiniteNumber(payload.mean_abs_cents);
+  const inTuneRatio = toFiniteNumber(payload.in_tune_ratio);
+  const scoredNotes = toFiniteNumber(payload.scored_notes);
+  const keyConfidence = toFiniteNumber(payload.key_confidence);
+
   return {
     id,
     audioFileId: payload.audio_file_id ? String(payload.audio_file_id) : "",
     status,
+    // Puntuación (0–100, ponderada por duración) y métricas de afinación.
+    tuningScore: score !== null && score >= 0 && score <= 100 ? score : null,
+    scoreLabel: typeof payload.score_label === "string" ? payload.score_label : "",
+    meanAbsCents: meanAbsCents !== null && meanAbsCents >= 0 ? meanAbsCents : null,
+    // Fracción del TIEMPO dentro de ±20 cents (no de notas ni ±10 c).
+    inTuneRatio: inTuneRatio !== null && inTuneRatio >= 0 && inTuneRatio <= 1 ? inTuneRatio : null,
+    scoredNotes: scoredNotes !== null && scoredNotes >= 0 ? Math.round(scoredNotes) : null,
+    keyLabel: typeof payload.key_label === "string" ? payload.key_label : "",
+    keyConfidence: keyConfidence !== null && keyConfidence >= 0 && keyConfidence <= 1 ? keyConfidence : null,
     sampleRate: sampleRate !== null && sampleRate > 0 ? Math.round(sampleRate) : null,
     durationSeconds: durationSeconds !== null && durationSeconds > 0 ? durationSeconds : null,
     errorMessage: typeof payload.error_message === "string" ? payload.error_message : "",
@@ -230,5 +245,52 @@ export function mapAnalysisResponse(payload) {
     invalidNoteCount: mappedNotes?.invalidNoteCount ?? 0,
     createdAt: payload.created_at || null,
     updatedAt: payload.updated_at || null
+  };
+}
+
+/**
+ * GET /analyses/{id}/key → modelo de la UI. `suggestionsByNote` indexa por note_id el
+ * objetivo que propone el backend (target_midi entero, target_note, shift_cents, in_scale).
+ */
+export function mapKeyResponse(payload) {
+  if (!payload || typeof payload !== "object") {
+    throw new AnalysisDataError("El backend devolvió una tonalidad no válida.");
+  }
+  const mapKey = (key) => key && typeof key === "object"
+    ? {
+        label: typeof key.label === "string" ? key.label : "",
+        tonic: typeof key.tonic === "string" ? key.tonic : "",
+        mode: typeof key.mode === "string" ? key.mode : "",
+        confidence: toFiniteNumber(key.confidence),
+        scale: Array.isArray(key.scale) ? key.scale.map(String) : []
+      }
+    : null;
+
+  const histogram = Array.isArray(payload.histogram)
+    ? payload.histogram
+      .map((item) => ({ pitchClass: String(item?.pitch_class ?? ""), weight: toFiniteNumber(item?.weight) ?? 0 }))
+      .filter((item) => item.pitchClass)
+    : [];
+
+  const suggestions = Array.isArray(payload.suggestions)
+    ? payload.suggestions
+      .map((item) => ({
+        noteId: item?.note_id ? String(item.note_id) : "",
+        targetMidi: toFiniteNumber(item?.target_midi),
+        targetNote: typeof item?.target_note === "string" ? item.target_note : "",
+        shiftCents: toFiniteNumber(item?.shift_cents),
+        inScale: item?.in_scale === true
+      }))
+      .filter((item) => item.noteId && item.targetMidi !== null)
+    : [];
+
+  return {
+    detected: mapKey(payload.detected),
+    used: mapKey(payload.used),
+    alternatives: Array.isArray(payload.alternatives) ? payload.alternatives.map(mapKey).filter(Boolean) : [],
+    margin: toFiniteNumber(payload.margin),
+    histogram,
+    suggestions,
+    suggestionsByNote: Object.fromEntries(suggestions.map((item) => [item.noteId, item]))
   };
 }

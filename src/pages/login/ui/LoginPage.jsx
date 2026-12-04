@@ -5,12 +5,15 @@ import { useSession } from "../../../entities/user";
 import { AuthLayout } from "../../../widgets/auth-layout";
 import { authenticateUser, validateLoginCredentials } from "../../../features/authentication";
 import { Spinner } from "../../../shared/ui";
+import { formatWait } from "../../../shared/api/errorMessage";
+import { useCountdown } from "../../../shared/lib/hooks/useCountdown";
 
 export function LoginPage() {
   const { setSession, setSessionNotice } = useSession();
   const navigate = useNavigate();
   const location = useLocation();
-  const [email, setEmail] = useState("");
+  const [email, setEmail] = useState(() => location.state?.email || "");
+  const [lockedFor, startLock] = useCountdown(0);
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
@@ -18,7 +21,7 @@ export function LoginPage() {
 
   async function submit(event) {
     event.preventDefault();
-    if (loading) return;
+    if (loading || lockedFor > 0) return;
     const validationError = validateLoginCredentials(email, password);
     if (validationError) {
       setError(validationError);
@@ -33,6 +36,29 @@ export function LoginPage() {
       setSession(session);
       navigate(location.state?.from?.pathname || "/app", { replace: true });
     } catch (requestError) {
+      if (requestError.code === "email_not_verified") {
+        navigate(`/verify-email?email=${encodeURIComponent(email.trim().toLowerCase())}`, {
+          state: {
+            email: email.trim().toLowerCase(),
+            message: "Tu correo aún no está verificado. Escribe el código que te enviamos o pide uno nuevo."
+          }
+        });
+        return;
+      }
+      if (requestError.code === "account_locked" || requestError.status === 429) {
+        const wait = requestError.retryAfter ?? 15 * 60;
+        startLock(wait);
+        setError(`Demasiados intentos fallidos. Intenta de nuevo en ${formatWait(wait)}.`);
+        return;
+      }
+      if (requestError.code === "account_disabled") {
+        setError("Esta cuenta está desactivada. Contacta con el administrador.");
+        return;
+      }
+      if (requestError.code === "invalid_credentials") {
+        setError("Correo o contraseña incorrectos.");
+        return;
+      }
       setError(requestError.message || "No fue posible iniciar sesión. Inténtalo nuevamente.");
     } finally {
       setLoading(false);
@@ -98,18 +124,23 @@ export function LoginPage() {
         {location.state?.message && <div className="settings-note" role="status">{location.state.message}</div>}
         {error && <div className="form-error" role="alert">{error}</div>}
 
-        <button className="btn btn-primary btn-wide auth-submit" type="submit" disabled={loading}>
-          {loading ? <><Spinner label="Iniciando sesión" /> Verificando…</> : <>Ingresar <ArrowRight size={16} /></>}
+        <button className="btn btn-primary btn-wide auth-submit" type="submit" disabled={loading || lockedFor > 0}>
+          {loading
+            ? <><Spinner label="Iniciando sesión" /> Verificando…</>
+            : lockedFor > 0
+              ? <>Bloqueado · {formatWait(lockedFor)}</>
+              : <>Ingresar <ArrowRight size={16} /></>}
         </button>
       </form>
 
       <div className="auth-switch">
         ¿No tienes una cuenta? <NavLink to="/register">Crear cuenta</NavLink>
+        {" · "}<NavLink to="/verify-email">Verificar correo</NavLink>
       </div>
 
       <div className="demo-hint">
         <Sparkles size={14} />
-        <span>Ingresa con la cuenta registrada en DoLean.</span>
+        <span>La primera conexión puede tardar hasta un minuto mientras el servidor despierta.</span>
       </div>
     </AuthLayout>
   );

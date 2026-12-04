@@ -3,6 +3,7 @@ import {
   AnalysisDataError,
   ANALYSIS_STATUS,
   analysisRepository,
+  findLatestAnalysisForAudio,
   getAnalysis,
   getAnalysisJob,
   getAnalysisStatusLabel,
@@ -24,7 +25,7 @@ const MAX_NETWORK_ERRORS = 3;
 
 export const ANALYSIS_CONFLICT_MESSAGE =
   "El backend ya tiene un análisis en ejecución para este audio, pero este navegador no conserva su identificador. " +
-  "No es posible recuperarlo automáticamente hasta que el backend exponga el endpoint G1.";
+  "Espera unos segundos a que termine y vuelve a intentarlo.";
 
 export class AnalysisPollingTimeoutError extends Error {
   constructor() {
@@ -104,7 +105,8 @@ export async function startOrRecoverAnalysis({
   audioFileId,
   accessToken,
   localReference,
-  startRequest = startAudioAnalysis
+  startRequest = startAudioAnalysis,
+  findRemote = null
 }) {
   try {
     const started = await startRequest(audioFileId, accessToken);
@@ -124,6 +126,14 @@ export async function startOrRecoverAnalysis({
     if (error?.status !== 409) throw error;
     if (localReference?.analysisId) {
       return { kind: "recovered", reference: localReference };
+    }
+    if (findRemote) {
+      try {
+        const remote = await findRemote(audioFileId, accessToken);
+        if (remote?.analysisId) return { kind: "recovered", reference: remote };
+      } catch {
+        // Sin progreso disponible: se informa el conflicto.
+      }
     }
     return { kind: "conflict" };
   }
@@ -392,6 +402,17 @@ export function useAnalysis({ audioFileId, accessToken }) {
     const getToken = () => accessTokenRef.current;
     let nextReference = analysisRepository.get(audioId);
 
+    if (!startNew && !nextReference?.analysisId && getToken()) {
+      // Otro navegador o almacenamiento borrado: se busca el último análisis en /users/me/progress.
+      try {
+        const remote = await findLatestAnalysisForAudio(audioId, getToken(), { signal: controller.signal });
+        if (!isActive(runId, audioId)) return;
+        if (remote?.analysisId) nextReference = storeReference(audioId, remote, ANALYSIS_STATUS.LOADING);
+      } catch {
+        if (!isActive(runId, audioId)) return;
+      }
+    }
+
     if (!startNew && !nextReference?.analysisId) {
       setStatus(ANALYSIS_STATUS.IDLE);
       return;
@@ -413,7 +434,8 @@ export function useAnalysis({ audioFileId, accessToken }) {
           audioFileId: audioId,
           accessToken: getToken(),
           localReference: analysisRepository.get(audioId),
-          startRequest: (id, token) => startAudioAnalysis(id, token, { signal: controller.signal })
+          startRequest: (id, token) => startAudioAnalysis(id, token, { signal: controller.signal }),
+          findRemote: (id, token) => findLatestAnalysisForAudio(id, token, { signal: controller.signal })
         });
         if (!isActive(runId, audioId)) return;
         if (startResult.kind === "conflict") {
@@ -551,8 +573,13 @@ export function useAnalysis({ audioFileId, accessToken }) {
       return undefined;
     }
     if (!storedReference?.analysisId) {
+      // Sin referencia local: queda en IDLE mientras se busca un análisis previo en
+      // /users/me/progress (si aparece, runAnalysis lo carga).
       setStatus(ANALYSIS_STATUS.IDLE);
-      return undefined;
+      if (accessTokenRef.current) runAnalysis(runId, audioId, false);
+      return () => {
+        if (runIdRef.current === runId) cancelCurrent();
+      };
     }
 
     setStatus(ANALYSIS_STATUS.LOADING);

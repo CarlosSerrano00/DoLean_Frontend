@@ -5,6 +5,7 @@ import { LoginPage } from "../pages/login";
 import { RegisterPage } from "../pages/register";
 import { ForgotPasswordPage } from "../pages/forgot-password";
 import { ResetPasswordPage } from "../pages/reset-password";
+import { VerifyEmailPage } from "../pages/verify-email";
 import { DashboardPage } from "../pages/dashboard";
 import { ProjectsPage } from "../pages/projects";
 import { EditorPage } from "../pages/editor";
@@ -21,6 +22,7 @@ export default function App() {
         <Route path="/register" element={<RegisterPage />} />
         <Route path="/forgot-password" element={<ForgotPasswordPage />} />
         <Route path="/reset-password" element={<ResetPasswordPage />} />
+        <Route path="/verify-email" element={<VerifyEmailPage />} />
         <Route element={<RequireAuth />}>
           <Route path="/app" element={<AppShell />}>
             <Route index element={<DashboardPage />} />

@@ -1,14 +1,24 @@
 export {
+  applyProfile,
   authenticateUser,
   closeAuthenticatedSession,
-  registerAndAuthenticate,
-  renewAuthenticatedSession
+  registerUser,
+  renewAuthenticatedSession,
+  verifyAndAuthenticate
 } from "./model/authenticateUser";
 export {
+  normalizeCode,
+  validateCode,
   validateLoginCredentials,
   validatePasswordChange,
   validatePasswordReset,
   validateRegistration,
   validateRegistrationName
 } from "./model/authentication";
-export { requestPasswordReset, resetPassword } from "./api/authApi";
+export {
+  logoutAllSessions,
+  requestPasswordReset,
+  resendVerification,
+  resetPassword,
+  verifyResetCode
+} from "./api/authApi";

@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { projectRepository, ProjectsContext } from "../../entities/project";
 import { sessionRepository, SessionContext } from "../../entities/user";
 import { renewAuthenticatedSession } from "../../features/authentication";
+import { getApiHealth } from "../../shared/api/systemApi";
 
 export function AppStateProvider({ children }) {
   const [session, setSession] = useState(() => sessionRepository.get());
@@ -9,6 +10,12 @@ export function AppStateProvider({ children }) {
   const [projects, setProjects] = useState(() => projectRepository.getAll());
   const [projectsLoading, setProjectsLoading] = useState(false);
   const [projectsError, setProjectsError] = useState("");
+
+  // Plan gratuito: el servidor duerme. Un GET /health en segundo plano lo despierta
+  // mientras el usuario escribe sus credenciales o abre un proyecto.
+  useEffect(() => {
+    getApiHealth().catch(() => {});
+  }, []);
 
   useEffect(() => {
     if (session) sessionRepository.save(session);
@@ -19,12 +26,18 @@ export function AppStateProvider({ children }) {
     if (!session) projectRepository.saveAll(projects);
   }, [projects, session]);
 
+  // El token cambia al renovarse o al completar el perfil: se lee desde una ref para
+  // no volver a descargar (ni vaciar) la lista de proyectos en cada renovación.
+  const accessTokenRef = useRef(session?.accessToken || "");
+  accessTokenRef.current = session?.accessToken || "";
+  const isAuthenticated = Boolean(session);
+
   const refreshProjects = useCallback(async () => {
-    if (!session) return;
+    if (!accessTokenRef.current) return;
     setProjectsLoading(true);
     setProjectsError("");
     try {
-      const remoteProjects = await projectRepository.list(session.accessToken);
+      const remoteProjects = await projectRepository.list(accessTokenRef.current);
       setProjects(remoteProjects);
     } catch (error) {
       setProjects([]);
@@ -32,10 +45,10 @@ export function AppStateProvider({ children }) {
     } finally {
       setProjectsLoading(false);
     }
-  }, [session]);
+  }, []);
 
   useEffect(() => {
-    if (session) {
+    if (isAuthenticated) {
       setProjects([]);
       refreshProjects();
     } else {
@@ -43,7 +56,7 @@ export function AppStateProvider({ children }) {
       setProjectsLoading(false);
       setProjectsError("");
     }
-  }, [session, refreshProjects]);
+  }, [isAuthenticated, refreshProjects]);
 
   useEffect(() => {
     if (!session) return undefined;

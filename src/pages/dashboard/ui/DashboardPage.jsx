@@ -6,6 +6,8 @@ import { useSession } from "../../../entities/user";
 import { CreateProjectModal } from "../../../features/create-project";
 import { useToast } from "../../../shared/lib/hooks/useToast";
 import { Toast } from "../../../shared/ui";
+import { ProgressPanel } from "../../../widgets/progress-panel";
+import { StorageMeter, useStorageUsage } from "../../../widgets/storage-meter";
 
 export function DashboardPage() {
   const { projects, setProjects, projectsLoading, projectsError, refreshProjects } = useProjects();
@@ -13,6 +15,7 @@ export function DashboardPage() {
   const navigate = useNavigate();
   const [createIntent, setCreateIntent] = useState(null);
   const { toast, showToast, dismissToast } = useToast();
+  const storage = useStorageUsage();
   const latest = projects[0];
 
   function rememberProject(project) {
@@ -124,6 +127,14 @@ export function DashboardPage() {
         </div>
       </section>
 
+      <ProgressPanel />
+
+      <section className="section-block">
+        <div className="dashboard-storage">
+          <StorageMeter usage={storage} compact />
+        </div>
+      </section>
+
       <section className="workflow-strip" aria-label="Flujo de trabajo de DoLean">
         <span className="workflow-step"><Upload size={15} /><strong>01</strong> Importa</span>
         <span className="workflow-line" aria-hidden="true" />
@@ -132,7 +143,7 @@ export function DashboardPage() {
         <span className="workflow-step"><Mic size={15} /><strong>03</strong> Corrige</span>
         <span className="workflow-line" aria-hidden="true" />
         <span className="workflow-step"><ChevronRight size={15} /><strong>04</strong> Exporta</span>
-        <span className="workflow-note">La corrección real se conectará al motor de backend.</span>
+        <span className="workflow-note">Análisis, puntuación y corrección se procesan en el servidor.</span>
       </section>
 
       {createIntent && (

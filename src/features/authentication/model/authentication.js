@@ -11,7 +11,7 @@ export function createAuthenticatedSession({ email, name, tokens, userId, role }
     user: {
       id: userId,
       role,
-      name: name?.trim() || email.split("@")[0].replace(/[._-]/g, " "),
+      name: name?.trim() || String(email || "").split("@")[0].replace(/[._-]/g, " ") || "Usuario",
       email
     },
     accessToken: tokens.access_token,
@@ -33,11 +33,29 @@ export function validateRegistrationName(name) {
   return name.trim() ? "" : "Introduce tu nombre.";
 }
 
-/** Reglas del backend: token de 32 a 512 caracteres y contraseña de 8 a 128. */
-export function validatePasswordReset({ token, password, confirm }) {
+/** Código de 6 dígitos que llega por correo (verificación y recuperación). */
+export function normalizeCode(value) {
+  return String(value || "").replace(/\D/g, "").slice(0, 6);
+}
+
+export function validateCode(value) {
+  return /^\d{6}$/.test(String(value || "")) ? "" : "El código tiene 6 dígitos.";
+}
+
+/**
+ * Reglas del backend: enlace con token de 32 a 512 caracteres, o correo + código
+ * de 6 dígitos; contraseña de 8 a 128.
+ */
+export function validatePasswordReset({ token, email, code, password, confirm }) {
   const cleanToken = String(token || "").trim();
-  if (cleanToken.length < 32 || cleanToken.length > 512) {
-    return "El enlace de recuperación no es válido. Solicita uno nuevo.";
+  if (cleanToken) {
+    if (cleanToken.length < 32 || cleanToken.length > 512) {
+      return "El enlace de recuperación no es válido. Solicita uno nuevo.";
+    }
+  } else {
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(email || "").trim())) return "Introduce un correo válido.";
+    const codeError = validateCode(code);
+    if (codeError) return codeError;
   }
   if (password.length < 8) return "La contraseña debe tener al menos 8 caracteres.";
   if (password.length > 128) return "La contraseña no puede superar los 128 caracteres.";

@@ -1,17 +1,15 @@
 import { useState } from "react";
 import { ArrowRight, Lock, Mail, Sparkles, UserCircle } from "lucide-react";
 import { NavLink, useNavigate } from "react-router-dom";
-import { useSession } from "../../../entities/user";
 import { AuthLayout } from "../../../widgets/auth-layout";
 import {
-  registerAndAuthenticate,
+  registerUser,
   validateRegistration,
   validateRegistrationName
 } from "../../../features/authentication";
 import { Spinner } from "../../../shared/ui";
 
 export function RegisterPage() {
-  const { setSession } = useSession();
   const navigate = useNavigate();
   const [form, setForm] = useState({ name: "", email: "", password: "", confirm: "" });
   const [accepted, setAccepted] = useState(false);
@@ -33,11 +31,16 @@ export function RegisterPage() {
     setError("");
     setLoading(true);
     try {
-      const session = await registerAndAuthenticate(form);
-      setSession(session);
-      navigate("/app");
+      const result = await registerUser(form);
+      navigate(`/verify-email?email=${encodeURIComponent(result.email)}`, {
+        state: { email: result.email, name: form.name.trim(), message: result.message, justRegistered: true }
+      });
     } catch (requestError) {
-      setError(requestError.message || "No fue posible crear la cuenta. Inténtalo nuevamente.");
+      if (requestError.code === "email_taken") {
+        setError("Ya existe una cuenta con ese correo. Inicia sesión o recupera tu contraseña.");
+      } else {
+        setError(requestError.message || "No fue posible crear la cuenta. Inténtalo nuevamente.");
+      }
     } finally {
       setLoading(false);
     }
@@ -103,7 +106,7 @@ export function RegisterPage() {
 
       <div className="demo-hint">
         <Sparkles size={14} />
-        El nombre se conserva solo en esta sesión; correo y contraseña se envían al backend.
+        Te enviaremos un código de 6 dígitos para verificar tu correo.
       </div>
     </AuthLayout>
   );

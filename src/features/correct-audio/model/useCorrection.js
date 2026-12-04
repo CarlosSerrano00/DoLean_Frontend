@@ -9,6 +9,7 @@ import {
   shouldWakeWorker,
   wakeWorker
 } from "../api/correctionApi.js";
+import { rememberCorrection } from "./correctionStore.js";
 
 export const CORRECTION_STATUS = {
   IDLE: "idle",
@@ -19,7 +20,8 @@ export const CORRECTION_STATUS = {
   ERROR: "error"
 };
 
-const POLL_MS = 3000;
+// Empieza rápido (tomas cortas terminan en segundos) y luego espacia las consultas.
+const POLL_DELAYS_MS = [1000, 1500, 2000, 3000];
 const MAX_WAIT_MS = 10 * 60 * 1000; // el plan gratuito procesa lento
 
 const sleep = (ms, signal) => new Promise((resolve, reject) => {
@@ -43,6 +45,8 @@ export function useCorrection({ audioFileId, accessToken }) {
   const [activeVersion, setActiveVersion] = useState(null);
   const [correctedAsset, setCorrectedAsset] = useState(null);
   const [pollCount, setPollCount] = useState(0);
+  const [notice, setNotice] = useState("");
+  const [startedAt, setStartedAt] = useState(null);
   const controllerRef = useRef(null);
   const assetRef = useRef(null);
 
@@ -96,7 +100,11 @@ export function useCorrection({ audioFileId, accessToken }) {
     }
   }, [accessToken, abort, replaceAsset]);
 
-  const apply = useCallback(async ({ analysisId, edits }) => {
+  /**
+   * `payload` = cuerpo completo de POST /corrections (buildCorrectionPayload).
+   * Devuelve el asset de la versión, o `{ nothingToCorrect: true }` si ya está afinado.
+   */
+  const apply = useCallback(async (payload, { label = "" } = {}) => {
     if (!audioFileId || !accessToken) return null;
     abort();
     const controller = new AbortController();
@@ -105,8 +113,23 @@ export function useCorrection({ audioFileId, accessToken }) {
     setError("");
     setPollCount(0);
     setStatus(CORRECTION_STATUS.REQUESTING);
+    setNotice("");
     try {
-      const started = await requestCorrection(audioFileId, { analysisId, edits }, accessToken);
+      let started;
+      try {
+        started = await requestCorrection(audioFileId, payload, accessToken);
+      } catch (requestError) {
+        // El motor elegido no está instalado en el servidor: se reintenta con el predeterminado.
+        if (requestError?.code === "engine_unavailable" && payload?.engine) {
+          const { engine, ...withoutEngine } = payload;
+          started = await requestCorrection(audioFileId, withoutEngine, accessToken);
+          setNotice(`El motor ${engine} no está disponible en el servidor; se usó el predeterminado.`);
+        } else {
+          throw requestError;
+        }
+      }
+      setStartedAt(Date.now());
+      if (label) rememberCorrection(started.correction_request_id, label);
       setStatus(CORRECTION_STATUS.PROCESSING);
       const deadline = Date.now() + MAX_WAIT_MS;
       const wakeUrl = started.worker_wake_url;
@@ -117,7 +140,7 @@ export function useCorrection({ audioFileId, accessToken }) {
       }
       let polls = 0;
       for (;;) {
-        await sleep(POLL_MS, signal);
+        await sleep(POLL_DELAYS_MS[Math.min(polls, POLL_DELAYS_MS.length - 1)], signal);
         const job = await getAnalysisJob(started.job_id, accessToken, { signal });
         polls += 1;
         setPollCount(polls);
@@ -137,12 +160,20 @@ export function useCorrection({ audioFileId, accessToken }) {
       const latest = items.find((item) => item.correction_request_id === started.correction_request_id) || items[0];
       if (!latest) throw new Error("La corrección terminó pero no se encontró la versión generada.");
       if (controllerRef.current === controller) controllerRef.current = null;
-      return await loadVersion(latest);
+      const asset = await loadVersion(latest);
+      return asset ? { ...asset, correctionRequestId: started.correction_request_id } : null;
     } catch (applyError) {
       if (applyError?.name === "AbortError") return null;
+      if (applyError?.code === "nothing_to_correct") {
+        setNotice(applyError.message || "Ya está afinado con esa escala: no hay nada que corregir.");
+        setStatus(assetRef.current ? CORRECTION_STATUS.READY : CORRECTION_STATUS.IDLE);
+        return { nothingToCorrect: true, message: applyError.message };
+      }
       setError(applyError.message || "No se pudo corregir el audio.");
       setStatus(CORRECTION_STATUS.ERROR);
       return null;
+    } finally {
+      setStartedAt(null);
     }
   }, [audioFileId, accessToken, abort, refreshVersions, loadVersion]);
 
@@ -152,6 +183,7 @@ export function useCorrection({ audioFileId, accessToken }) {
     setActiveVersion(null);
     setVersions([]);
     setError("");
+    setNotice("");
     setStatus(CORRECTION_STATUS.IDLE);
     if (!audioFileId || !accessToken) return undefined;
     const controller = new AbortController();
@@ -168,6 +200,8 @@ export function useCorrection({ audioFileId, accessToken }) {
   return {
     status,
     error,
+    notice,
+    startedAt,
     versions,
     activeVersion,
     correctedAsset,

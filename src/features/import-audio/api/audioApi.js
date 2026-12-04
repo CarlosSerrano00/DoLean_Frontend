@@ -47,7 +47,11 @@ export function uploadProjectAudio(projectId, file, accessToken, onProgress = ()
       }
 
       if (xhr.status < 200 || xhr.status >= 300) {
-        reject(new Error(getErrorMessage(payload, xhr.status)));
+        const error = new Error(getErrorMessage(payload, xhr.status));
+        error.status = xhr.status;
+        error.code = payload?.error?.code || xhr.getResponseHeader("x-error-code") || `http_${xhr.status}`;
+        error.payload = payload;
+        reject(error);
         return;
       }
       resolve(payload);

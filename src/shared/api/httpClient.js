@@ -1,5 +1,5 @@
 import { API_BASE_URL } from "./config.js";
-import { getErrorMessage } from "./errorMessage.js";
+import { getErrorCode, getErrorMessage, parseRetryAfter } from "./errorMessage.js";
 
 export const DEFAULT_REQUEST_TIMEOUT_MS = 30_000;
 
@@ -80,6 +80,9 @@ export async function request(path, options = {}) {
       const requestError = new Error(getErrorMessage(payload, response.status));
       requestError.status = response.status;
       requestError.payload = payload;
+      requestError.code = getErrorCode(payload, response);
+      requestError.details = payload?.error?.details ?? null;
+      requestError.retryAfter = parseRetryAfter(response.headers.get("retry-after"));
       throw requestError;
     }
 

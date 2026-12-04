@@ -216,3 +216,41 @@ test("invalid ranges and non-numeric optional values exclude malformed note segm
   assert.equal(mapped.notes[0].frequencyHz, null);
   assert.equal(mapped.notes[0].confidence, null);
 });
+
+import { mapKeyResponse } from "./analysisMapper.js";
+
+test("mapAnalysisResponse incluye puntuación, métricas y tonalidad", () => {
+  const mapped = mapAnalysisResponse({
+    id: "a1",
+    status: "completed",
+    tuning_score: 82.5,
+    score_label: "Muy bien",
+    mean_abs_cents: 12.3,
+    in_tune_ratio: 0.71,
+    scored_notes: 14,
+    key_label: "Re mayor",
+    key_confidence: 0.91,
+    notes: [{ id: "n1", start_time: 0, end_time: 1, detected_midi: 61.82, note_name: "D4", deviation_cents: -18 }]
+  });
+  assert.equal(mapped.tuningScore, 82.5);
+  assert.equal(mapped.scoreLabel, "Muy bien");
+  assert.equal(mapped.inTuneRatio, 0.71);
+  assert.equal(mapped.keyLabel, "Re mayor");
+  assert.equal(mapped.notes[0].pitch, "D4");
+  assert.equal(mapped.notes[0].detectedMidi, 61.82);
+});
+
+test("mapKeyResponse indexa sugerencias por nota", () => {
+  const key = mapKeyResponse({
+    detected: { tonic: "D", mode: "major", label: "Re mayor", confidence: 0.9, scale: ["D", "E", "F#", "G", "A", "B", "C#"] },
+    used: null,
+    margin: 0.2,
+    alternatives: [],
+    histogram: [{ pitch_class: "D", weight: 0.4 }],
+    suggestions: [{ note_id: "n1", target_midi: 62, target_note: "D4", shift_cents: 18, in_scale: true }]
+  });
+  assert.equal(key.detected.label, "Re mayor");
+  assert.equal(key.used, null);
+  assert.equal(key.histogram[0].pitchClass, "D");
+  assert.equal(key.suggestionsByNote.n1.targetMidi, 62);
+});

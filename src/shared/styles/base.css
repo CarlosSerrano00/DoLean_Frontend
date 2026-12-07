@@ -14,7 +14,11 @@ body {
   margin: 0;
   min-width: 320px;
   min-height: 100vh;
-  background: var(--bg);
+  background:
+    radial-gradient(ellipse 70% 40% at 12% -8%, rgba(69, 13, 115, 0.55), transparent 70%),
+    radial-gradient(ellipse 50% 35% at 100% 0%, rgba(173, 103, 254, 0.1), transparent 70%),
+    var(--bg);
+  background-attachment: fixed;
   color: var(--text);
   font-family: var(--font-sans);
   font-size: 14px;
@@ -72,12 +76,12 @@ svg {
 }
 
 ::selection {
-  background: rgba(129, 116, 248, 0.38);
+  background: rgba(173, 103, 254, 0.38);
   color: var(--text-strong);
 }
 
 :focus-visible {
-  outline: 2px solid var(--focus, #a79dff);
+  outline: 2px solid var(--focus, #cfa8ff);
   outline-offset: 2px;
 }
 

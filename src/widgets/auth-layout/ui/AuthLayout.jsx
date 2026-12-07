@@ -11,6 +11,7 @@ export function AuthLayout({ children }) {
         </div>
 
         <div className="auth-visual-copy">
+          <img className="auth-hero-logo" src="/logo-mark.png" alt="" />
           <span className="eyebrow"><span className="eyebrow-dot" /> ESTUDIO MONOFÓNICO</span>
           <h1>Afina cada nota.<br /><span>Escucha la diferencia.</span></h1>
           <p>Analiza la afinación, corrige la deriva y trabaja el detalle con precisión de estudio.</p>
@@ -27,12 +28,12 @@ export function AuthLayout({ children }) {
               <path
                 d="M0 92 C36 92 52 72 86 78 S136 112 174 96 S222 48 262 62 S310 118 348 94 S396 58 434 74 S486 102 524 84 S572 54 620 66"
                 fill="none"
-                stroke="rgba(129,116,248,.85)"
+                stroke="rgba(173, 103, 254,.85)"
                 strokeWidth="2"
               />
               <path
                 d="M0 92 C36 92 52 72 86 78 S136 112 174 96 S222 48 262 62 S310 118 348 94 S396 58 434 74 S486 102 524 84 S572 54 620 66 L620 150 L0 150 Z"
-                fill="rgba(129,116,248,.09)"
+                fill="rgba(173, 103, 254,.09)"
               />
             </svg>
           </div>

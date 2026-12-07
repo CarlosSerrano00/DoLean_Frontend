@@ -2,7 +2,7 @@
   min-height: 100vh;
   display: grid;
   grid-template-columns: minmax(520px, 1.08fr) minmax(420px, 0.92fr);
-  background: var(--bg);
+  background: var(--bg-deep);
 }
 
 .auth-visual {
@@ -15,9 +15,9 @@
   overflow: hidden;
   border-right: 1px solid var(--border-soft);
   background:
-    radial-gradient(ellipse at 16% 6%, rgba(129, 116, 248, 0.14), transparent 48%),
-    radial-gradient(ellipse at 92% 88%, rgba(66, 205, 187, 0.055), transparent 40%),
-    linear-gradient(180deg, #181d28 0%, #141821 100%);
+    radial-gradient(ellipse 80% 55% at 8% 0%, rgba(120, 40, 200, 0.55), transparent 65%),
+    radial-gradient(ellipse 45% 35% at 95% 95%, rgba(0, 184, 21, 0.1), transparent 70%),
+    linear-gradient(180deg, #0e0719 0%, #080410 100%);
 }
 
 .auth-visual::before {
@@ -26,8 +26,8 @@
   inset: 0;
   pointer-events: none;
   background-image:
-    linear-gradient(to right, rgba(217, 223, 234, 0.025) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(217, 223, 234, 0.025) 1px, transparent 1px);
+    linear-gradient(to right, rgba(226, 214, 237, 0.025) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(226, 214, 237, 0.025) 1px, transparent 1px);
   background-size: 46px 46px;
   mask-image: linear-gradient(180deg, rgba(0, 0, 0, 0.8), transparent 74%);
 }
@@ -68,7 +68,17 @@
 }
 
 .auth-visual-copy h1 span {
-  color: var(--muted);
+  background: linear-gradient(90deg, #d9bdff, var(--accent));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.auth-hero-logo {
+  display: block;
+  width: 92px;
+  margin-bottom: 18px;
+  filter: drop-shadow(0 0 28px rgba(173, 103, 254, 0.6));
 }
 
 .auth-visual-copy p {
@@ -85,7 +95,7 @@
   max-width: 680px;
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
-  background: linear-gradient(180deg, rgba(40, 50, 67, 0.54), rgba(26, 32, 43, 0.7));
+  background: linear-gradient(180deg, rgba(55, 33, 74, 0.54), rgba(35, 21, 48, 0.7));
   box-shadow: var(--shadow-lg), var(--shadow-inset);
   overflow: hidden;
 }
@@ -144,9 +154,9 @@
   align-items: center;
   height: 28px;
   padding-left: 6px;
-  border: 1px solid #4a5872;
+  border: 1px solid #603a82;
   border-radius: 4px;
-  background: linear-gradient(180deg, #3a455a, #2c3546);
+  background: linear-gradient(180deg, #4c2e66, #3a234f);
   color: var(--text);
   font-family: var(--font-mono);
   font-size: 8.5px;
@@ -154,15 +164,15 @@
 }
 
 .auth-stage-notes span.corrected {
-  border-color: rgba(66, 205, 187, 0.54);
+  border-color: rgba(0, 184, 21, 0.54);
   box-shadow: inset 3px 0 0 var(--teal), var(--shadow-inset);
 }
 
 .auth-stage-notes span.selected {
-  border-color: rgba(180, 171, 255, 0.78);
-  background: linear-gradient(180deg, #9a8fff, #7567ec);
+  border-color: rgba(217, 189, 255, 0.78);
+  background: linear-gradient(180deg, #b985ff, #8b3fe8);
   color: #fff;
-  box-shadow: 0 0 0 1px rgba(180, 171, 255, 0.22), 0 4px 12px rgba(54, 40, 170, 0.4);
+  box-shadow: 0 0 0 1px rgba(217, 189, 255, 0.22), 0 4px 12px rgba(76, 13, 115, 0.4);
 }
 
 .auth-stage-playhead {
@@ -172,7 +182,7 @@
   left: 64%;
   width: 1px;
   background: var(--accent);
-  box-shadow: 0 0 8px rgba(129, 116, 248, 0.42);
+  box-shadow: 0 0 8px rgba(173, 103, 254, 0.42);
 }
 
 .auth-stage-playhead::before {

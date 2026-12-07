@@ -3,36 +3,39 @@
   color-scheme: dark;
 
   /* Core palette */
-  --bg: #141821;
-  --bg-deep: #10131a;
-  --panel: #202735;
-  --panel-2: #283243;
-  --panel-3: #303b4e;
-  --panel-inset: #1a202b;
-  --accent: #8174f8;
-  --accent-strong: #9589ff;
-  --accent-pressed: #6f61e6;
-  --accent-soft: rgba(129, 116, 248, 0.14);
-  --accent-softer: rgba(129, 116, 248, 0.07);
-  --teal: #42cdbb;
-  --teal-soft: rgba(66, 205, 187, 0.13);
+  --indigo: #450d73;
+  --indigo-glow: rgba(69, 13, 115, 0.55);
+  --bone: #c9e0c8;
+  --bg: #0b0613;
+  --bg-deep: #07040e;
+  --panel: #160d24;
+  --panel-2: #1f1233;
+  --panel-3: #2a1944;
+  --panel-inset: #0f0819;
+  --accent: #ad67fe;
+  --accent-strong: #c08dff;
+  --accent-pressed: #8f4de0;
+  --accent-soft: rgba(173, 103, 254, 0.14);
+  --accent-softer: rgba(173, 103, 254, 0.07);
+  --teal: #00b815;
+  --teal-soft: rgba(0, 184, 21, 0.13);
   --amber: #f2ad63;
   --amber-soft: rgba(242, 173, 99, 0.13);
   --danger: #f07a7f;
   --danger-soft: rgba(240, 122, 127, 0.12);
-  --text: #d9dfea;
-  --text-strong: #f2f5fa;
-  --muted: #929caf;
-  --muted-dim: #909aad;
-  --border: #343f50;
-  --border-soft: #2a3341;
-  --border-strong: #46536a;
+  --text: #e6def2;
+  --text-strong: #ffffff;
+  --muted: #a99bc0;
+  --muted-dim: #9a8cb3;
+  --border: #33204d;
+  --border-soft: #25163a;
+  --border-strong: #4d3170;
 
   /* Editor grid */
-  --grid-bar: rgba(217, 223, 234, 0.13);
-  --grid-beat: rgba(217, 223, 234, 0.06);
-  --grid-row: rgba(217, 223, 234, 0.045);
-  --grid-black-row: rgba(8, 11, 17, 0.26);
+  --grid-bar: rgba(226, 214, 237, 0.13);
+  --grid-beat: rgba(226, 214, 237, 0.06);
+  --grid-row: rgba(226, 214, 237, 0.045);
+  --grid-black-row: rgba(13, 8, 17, 0.26);
 
   /* Typography */
   --font-sans: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
@@ -41,9 +44,9 @@
   /* Shape and rhythm */
   --radius-xs: 5px;
   --radius-sm: 7px;
-  --radius-md: 10px;
-  --radius-lg: 14px;
-  --radius-xl: 18px;
+  --radius-md: 14px;
+  --radius-lg: 18px;
+  --radius-xl: 24px;
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
@@ -61,9 +64,9 @@
   --shadow-pressed: inset 0 2px 5px rgba(3, 6, 12, 0.45);
 
   /* Selective glass */
-  --glass-bg: rgba(32, 39, 53, 0.78);
-  --glass-bg-strong: rgba(36, 44, 60, 0.9);
-  --glass-border: rgba(180, 196, 224, 0.16);
+  --glass-bg: rgba(31, 18, 51, 0.62);
+  --glass-bg-strong: rgba(22, 13, 36, 0.88);
+  --glass-border: rgba(203, 182, 222, 0.16);
   --glass-blur: blur(18px) saturate(1.15);
 
   /* Layout */

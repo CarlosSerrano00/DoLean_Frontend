@@ -2,7 +2,7 @@
   display: grid;
   grid-template-columns: var(--sidebar-w) minmax(0, 1fr);
   min-height: 100vh;
-  background: var(--bg);
+  background: transparent;
   transition: grid-template-columns 0.2s var(--ease);
 }
 
@@ -74,7 +74,7 @@
 }
 
 .side-link.active {
-  border-color: rgba(129, 116, 248, 0.2);
+  border-color: rgba(173, 103, 254, 0.2);
   background: var(--accent-soft);
   color: var(--text-strong);
 }
@@ -147,7 +147,7 @@
   width: 30px;
   height: 30px;
   flex: 0 0 auto;
-  border: 1px solid rgba(129, 116, 248, 0.3);
+  border: 1px solid rgba(173, 103, 254, 0.3);
   border-radius: 50%;
   background: var(--accent-soft);
   color: var(--accent-strong);
@@ -233,7 +233,7 @@
   height: var(--topbar-h);
   padding: 0 24px;
   border-bottom: 1px solid var(--border-soft);
-  background: rgba(20, 24, 33, 0.86);
+  background: rgba(27, 16, 37, 0.86);
   backdrop-filter: blur(14px) saturate(1.08);
 }
 
@@ -278,7 +278,7 @@
 
 .top-search:focus-within {
   border-color: var(--accent);
-  box-shadow: 0 0 0 3px rgba(129, 116, 248, 0.11);
+  box-shadow: 0 0 0 3px rgba(173, 103, 254, 0.11);
 }
 
 .top-search input {
@@ -458,7 +458,7 @@
     position: fixed;
     inset: 0;
     z-index: 35;
-    background: rgba(8, 11, 17, 0.55);
+    background: rgba(13, 8, 17, 0.55);
     backdrop-filter: blur(2px);
     opacity: 0;
     pointer-events: none;

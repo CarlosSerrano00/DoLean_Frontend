@@ -60,7 +60,7 @@
   height: 5px;
   border-radius: 50%;
   background: var(--teal);
-  box-shadow: 0 0 0 3px rgba(66, 205, 187, 0.1);
+  box-shadow: 0 0 0 3px rgba(0, 184, 21, 0.1);
 }
 
 /* Studio home ------------------------------------------------------------ */
@@ -74,8 +74,8 @@
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   background:
-    radial-gradient(ellipse at 10% 0%, rgba(129, 116, 248, 0.09), transparent 45%),
-    linear-gradient(180deg, #232b3a, #1e2532);
+    radial-gradient(ellipse at 10% 0%, rgba(173, 103, 254, 0.09), transparent 45%),
+    linear-gradient(180deg, #301d40, #291937);
   box-shadow: var(--shadow-md), var(--shadow-inset);
 }
 
@@ -85,8 +85,8 @@
   inset: 0;
   pointer-events: none;
   background-image:
-    linear-gradient(to right, rgba(217, 223, 234, 0.025) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(217, 223, 234, 0.025) 1px, transparent 1px);
+    linear-gradient(to right, rgba(226, 214, 237, 0.025) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(226, 214, 237, 0.025) 1px, transparent 1px);
   background-size: 38px 38px;
   mask-image: radial-gradient(ellipse at 80% 50%, rgba(0, 0, 0, 0.8), transparent 70%);
 }
@@ -149,7 +149,7 @@
   padding: 13px;
   border: 1px solid var(--border-soft);
   border-radius: var(--radius-md);
-  background: rgba(20, 24, 33, 0.42);
+  background: rgba(27, 16, 37, 0.42);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.03);
 }
 
@@ -192,7 +192,7 @@
   left: 63%;
   width: 1px;
   background: var(--accent);
-  box-shadow: 0 0 8px rgba(129, 116, 248, 0.38);
+  box-shadow: 0 0 8px rgba(173, 103, 254, 0.38);
 }
 
 .hero-wave-foot span:nth-child(2) {
@@ -215,7 +215,7 @@
   flex: 1;
   min-width: 1px;
   border-radius: 1px;
-  background: linear-gradient(180deg, rgba(149, 137, 255, 0.72), rgba(129, 116, 248, 0.24));
+  background: linear-gradient(180deg, rgba(192, 141, 255, 0.72), rgba(173, 103, 254, 0.24));
 }
 
 .wave-art-small {
@@ -224,7 +224,7 @@
 }
 
 .wave-art-small i {
-  background: linear-gradient(180deg, rgba(149, 137, 255, 0.62), rgba(129, 116, 248, 0.16));
+  background: linear-gradient(180deg, rgba(192, 141, 255, 0.62), rgba(173, 103, 254, 0.16));
 }
 
 /* Sections and projects -------------------------------------------------- */
@@ -277,7 +277,7 @@
 
 .project-card:hover {
   border-color: var(--border-strong);
-  background: #222a39;
+  background: #2f1c3f;
 }
 
 .project-main {
@@ -308,7 +308,7 @@
   border: 1px solid var(--border-soft);
   border-radius: 6px;
   background:
-    linear-gradient(180deg, rgba(40, 50, 67, 0.6), rgba(26, 32, 43, 0.8));
+    linear-gradient(180deg, rgba(55, 33, 74, 0.6), rgba(35, 21, 48, 0.8));
 }
 
 .project-thumb .wave-art {
@@ -323,9 +323,9 @@
   place-items: center;
   width: 27px;
   height: 27px;
-  border: 1px solid rgba(129, 116, 248, 0.24);
+  border: 1px solid rgba(173, 103, 254, 0.24);
   border-radius: 6px;
-  background: rgba(20, 24, 33, 0.78);
+  background: rgba(27, 16, 37, 0.78);
   color: var(--accent-strong);
 }
 
@@ -513,7 +513,7 @@
 
 .toolbar-search:focus-within {
   border-color: var(--accent);
-  box-shadow: 0 0 0 3px rgba(129, 116, 248, 0.11);
+  box-shadow: 0 0 0 3px rgba(173, 103, 254, 0.11);
 }
 
 .toolbar-search input {
@@ -1144,7 +1144,7 @@
   padding: 8px 10px;
   border: 1px solid var(--border-soft);
   border-radius: 6px;
-  background: rgba(20, 24, 33, 0.5);
+  background: rgba(27, 16, 37, 0.5);
 }
 
 .record-dot {
@@ -1193,7 +1193,7 @@
   align-items: center;
   gap: 8px;
   padding: 8px 9px;
-  border: 1px solid rgba(66, 205, 187, 0.24);
+  border: 1px solid rgba(0, 184, 21, 0.24);
   border-radius: 6px;
   background: var(--teal-soft);
   color: var(--teal);

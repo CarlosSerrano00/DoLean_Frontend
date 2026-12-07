@@ -73,11 +73,11 @@ export function PitchTrajectory({
     context.setTransform(ratio, 0, 0, ratio, 0, 0);
     context.clearRect(0, 0, width, height);
 
-    const borderColor = cssColor(canvas, "--border-soft", "#2a3341");
-    const mutedColor = cssColor(canvas, "--muted-dim", "#909aad");
-    const accentColor = cssColor(canvas, "--accent", "#8174f8");
-    const accentStrong = cssColor(canvas, "--accent-strong", "#9589ff");
-    const playheadColor = cssColor(canvas, "--text-strong", "#f2f5fa");
+    const borderColor = cssColor(canvas, "--border-soft", "#37214a");
+    const mutedColor = cssColor(canvas, "--muted-dim", "#a07fbe");
+    const accentColor = cssColor(canvas, "--accent", "#ad67fe");
+    const accentStrong = cssColor(canvas, "--accent-strong", "#c08dff");
+    const playheadColor = cssColor(canvas, "--text-strong", "#f6f3f9");
 
     context.lineWidth = 1;
     frequencyTicks.forEach((tick) => {

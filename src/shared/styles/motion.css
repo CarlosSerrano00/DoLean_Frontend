@@ -1,0 +1,211 @@
+/* DoLean motion — entradas de página, microinteracciones y estados de reproducción.
+ *
+ * Reglas del archivo:
+ *  - Solo se animan opacity y las propiedades individuales translate/scale, para no pisar
+ *    el transform ni la posición (top/left/width) que ya usan los componentes.
+ *  - Las entradas usan animation-fill-mode: backwards, de modo que al terminar no queda
+ *    ningún valor residual que cree contextos de apilamiento.
+ *  - Todo se desactiva con prefers-reduced-motion (bloque final).
+ */
+
+:root {
+  --dur-fast: 0.14s;
+  --dur-base: 0.3s;
+  --dur-slow: 0.7s;
+  --stagger: 55ms;
+}
+
+/* Keyframes ------------------------------------------------------------- */
+@keyframes motion-rise {
+  from { opacity: 0; translate: 0 12px; }
+  to   { opacity: 1; translate: 0 0; }
+}
+
+@keyframes motion-fade {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+
+@keyframes motion-reveal {
+  from { clip-path: inset(0 100% 0 0); }
+  to   { clip-path: inset(0 0 0 0); }
+}
+
+@keyframes motion-grow-x {
+  from { scale: 0 1; }
+  to   { scale: 1 1; }
+}
+
+@keyframes motion-note-in {
+  from { opacity: 0; scale: 0.86 1; }
+  to   { opacity: 1; scale: 1 1; }
+}
+
+@keyframes motion-glow {
+  0%, 100% { box-shadow: 0 0 6px rgba(173, 103, 254, 0.28); }
+  50%      { box-shadow: 0 0 14px rgba(173, 103, 254, 0.6); }
+}
+
+@keyframes motion-ring {
+  from { opacity: 0.55; scale: 1; }
+  to   { opacity: 0; scale: 1.7; }
+}
+
+/* Cambio de página --------------------------------------------------------- */
+.page-transition {
+  animation: motion-rise var(--dur-base) var(--ease-out) backwards;
+}
+
+/* Inicio --------------------------------------------------------------- */
+.studio-hero-copy > * {
+  animation: motion-rise 0.5s var(--ease-out) backwards;
+}
+.studio-hero-copy > :nth-child(2) { animation-delay: calc(var(--stagger) * 1); }
+.studio-hero-copy > :nth-child(3) { animation-delay: calc(var(--stagger) * 2); }
+.studio-hero-copy > :nth-child(4) { animation-delay: calc(var(--stagger) * 3); }
+.studio-hero-copy > :nth-child(5) { animation-delay: calc(var(--stagger) * 4); }
+
+.studio-hero-visual {
+  animation: motion-rise 0.55s var(--ease-out) 0.12s backwards;
+}
+
+.hero-wave .wave-art {
+  animation: motion-reveal 1s var(--ease-out) 0.3s backwards;
+}
+
+.hero-wave-playhead {
+  animation: motion-glow 2.6s ease-in-out infinite;
+}
+
+.section-block {
+  animation: motion-rise 0.5s var(--ease-out) 0.2s backwards;
+}
+.section-block + .section-block {
+  animation-delay: 0.3s;
+}
+
+.workflow-step {
+  animation: motion-rise 0.45s var(--ease-out) backwards;
+}
+.workflow-step:nth-of-type(1) { animation-delay: 0.1s; }
+.workflow-step:nth-of-type(2) { animation-delay: 0.2s; }
+.workflow-step:nth-of-type(3) { animation-delay: 0.3s; }
+.workflow-step:nth-of-type(4) { animation-delay: 0.4s; }
+
+.workflow-line {
+  transform-origin: left center;
+  animation: motion-grow-x 0.45s var(--ease-out) 0.15s backwards;
+}
+
+/* Proyectos ------------------------------------------------------------ */
+.project-stack > * {
+  animation: motion-rise 0.45s var(--ease-out) backwards;
+}
+.project-stack > :nth-child(2) { animation-delay: calc(var(--stagger) * 1); }
+.project-stack > :nth-child(3) { animation-delay: calc(var(--stagger) * 2); }
+.project-stack > :nth-child(4) { animation-delay: calc(var(--stagger) * 3); }
+.project-stack > :nth-child(5) { animation-delay: calc(var(--stagger) * 4); }
+.project-stack > :nth-child(6) { animation-delay: calc(var(--stagger) * 5); }
+.project-stack > :nth-child(n + 7) { animation-delay: calc(var(--stagger) * 6); }
+
+.project-card {
+  transition:
+    border-color 0.16s var(--ease),
+    background-color 0.16s var(--ease),
+    transform 0.16s var(--ease),
+    translate var(--dur-fast) var(--ease),
+    box-shadow var(--dur-base) var(--ease);
+}
+.project-card:hover {
+  translate: 0 -2px;
+  box-shadow: var(--shadow-md);
+}
+
+/* Acceso y registro ---------------------------------------------------------- */
+.auth-visual {
+  animation: motion-fade 0.8s var(--ease-out) backwards;
+}
+
+.auth-card > * {
+  animation: motion-rise 0.5s var(--ease-out) backwards;
+}
+.auth-card > :nth-child(2) { animation-delay: calc(var(--stagger) * 1); }
+.auth-card > :nth-child(3) { animation-delay: calc(var(--stagger) * 2); }
+.auth-card > :nth-child(4) { animation-delay: calc(var(--stagger) * 3); }
+.auth-card > :nth-child(n + 5) { animation-delay: calc(var(--stagger) * 4); }
+
+/* Botones ---------------------------------------------------------------- */
+.btn {
+  transition:
+    background-color 0.16s var(--ease),
+    border-color 0.16s var(--ease),
+    color 0.16s var(--ease),
+    transform 0.12s var(--ease),
+    translate var(--dur-fast) var(--ease),
+    box-shadow 0.2s var(--ease);
+}
+.btn-primary:hover:not(:disabled) {
+  translate: 0 -1px;
+  box-shadow: 0 8px 20px rgba(173, 103, 254, 0.3);
+}
+
+/* Editor ---------------------------------------------------------------------- */
+.waveform-bars {
+  animation: motion-reveal var(--dur-slow) var(--ease-out) backwards;
+}
+
+.note-block {
+  transform-origin: left center;
+  animation: motion-note-in 0.32s var(--ease-out) backwards;
+}
+
+/* Conmutador A/B: el cambio de versión se funde en lugar de saltar. */
+.ab-switch button {
+  transition:
+    background-color 0.22s var(--ease),
+    color 0.22s var(--ease),
+    box-shadow 0.22s var(--ease);
+}
+
+.waveform-panel {
+  transition: border-color 0.3s var(--ease), box-shadow 0.3s var(--ease);
+}
+
+/* Anillo que late alrededor del botón de reproducción mientras suena el audio. */
+.play-button {
+  position: relative;
+}
+.play-button.is-playing::after {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border: 1px solid var(--accent);
+  border-radius: 50%;
+  pointer-events: none;
+  animation: motion-ring 1.6s ease-out infinite;
+}
+
+/* Preferencia de movimiento reducido: sin animaciones propias. ---------------- */
+@media (prefers-reduced-motion: reduce) {
+  .page-transition,
+  .studio-hero-copy > *,
+  .studio-hero-visual,
+  .hero-wave .wave-art,
+  .hero-wave-playhead,
+  .section-block,
+  .workflow-step,
+  .workflow-line,
+  .project-stack > *,
+  .auth-visual,
+  .auth-card > *,
+  .waveform-bars,
+  .note-block,
+  .play-button.is-playing::after {
+    animation: none !important;
+  }
+
+  .project-card:hover,
+  .btn-primary:hover:not(:disabled) {
+    translate: none;
+  }
+}

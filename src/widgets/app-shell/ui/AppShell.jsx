@@ -267,7 +267,9 @@ export function AppShell() {
         </header>
 
         <div className="page-content">
-          <Outlet />
+          <div className="page-transition" key={location.pathname}>
+            <Outlet />
+          </div>
         </div>
       </main>
 
